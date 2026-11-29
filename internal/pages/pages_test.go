@@ -57,8 +57,35 @@ func TestAnAPIClientGetsJSON(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != 503 || body["error"] != "Not answering" {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
-	if w.Header().Get("Retry-After") != "30" || w.Header().Get("X-Robots-Tag") == "" {
+	if w.Header().Get("Retry-After") != "30" || w.Header().Get("X-Robots-Tag") != "" {
 		t.Fatalf("headers %v", w.Header())
+	}
+}
+
+// A temporary page must not ask search engines to drop the site: every
+// 503 and 509 in the catalog says when to come back (a held 500 takes
+// its own from the hold), no 5xx says noindex, and none
+// may be cached; a 4xx still says noindex.
+func TestTemporaryPagesKeepTheSiteInSearchEngines(t *testing.T) {
+	for key, e := range SiteCatalog {
+		w := httptest.NewRecorder()
+		Render(w, httptest.NewRequest("GET", "http://a.example/", nil), ForSite(key, "Shop", "a.example", ""))
+		h := w.Header()
+		if h.Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: Cache-Control %q", key, h.Get("Cache-Control"))
+		}
+		if e.Status >= 500 {
+			if (e.Status != 500 && h.Get("Retry-After") == "") || h.Get("X-Robots-Tag") != "" {
+				t.Errorf("%s (%d): Retry-After %q, X-Robots-Tag %q", key, e.Status, h.Get("Retry-After"), h.Get("X-Robots-Tag"))
+			}
+		} else if !strings.HasPrefix(h.Get("X-Robots-Tag"), "noindex") {
+			t.Errorf("%s (%d): X-Robots-Tag %q", key, e.Status, h.Get("X-Robots-Tag"))
+		}
+	}
+	w := httptest.NewRecorder()
+	Render(w, httptest.NewRequest("GET", "http://a.example/", nil), ForSite("stopped", "Shop", "a.example", ""))
+	if w.Header().Get("Retry-After") != "60" {
+		t.Fatalf("stopped: Retry-After %q", w.Header().Get("Retry-After"))
 	}
 }
 
