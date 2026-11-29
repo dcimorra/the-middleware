@@ -224,7 +224,7 @@ func TestStartingAndDownAreToldApartAndHoldModesAnswerTheirCode(t *testing.T) {
 	}{
 		{engine.Snapshot{Domain: "a.test", Mode: manifest.ModeRun, Manifest: m}, 503, "Starting", "5"},
 		{engine.Snapshot{Domain: "a.test", Mode: manifest.ModeRun, Manifest: m, Error: "exit 1"}, 503, "Not answering", "30"},
-		{engine.Snapshot{Domain: "a.test", Mode: manifest.ModeDisabled, Manifest: m}, 503, "Switched off", ""},
+		{engine.Snapshot{Domain: "a.test", Mode: manifest.ModeDisabled, Manifest: m}, 503, "Switched off", "60"},
 	}
 	until := time.Now().Add(2 * time.Hour).UTC().Format(time.RFC3339)
 	for _, mode := range []struct {
@@ -250,7 +250,7 @@ func TestStartingAndDownAreToldApartAndHoldModesAnswerTheirCode(t *testing.T) {
 		if resp.StatusCode != c.code || !strings.Contains(string(b), c.want) || !strings.Contains(string(b), "Shop") {
 			t.Errorf("%s/%s: %d, page without %q", c.sn.Mode, c.want, resp.StatusCode, c.want)
 		}
-		if got := resp.Header.Get("Retry-After"); c.retryAfter != "" && (got == "" || (c.retryAfter == "7200" && got < "7100")) || c.retryAfter == "5" && got != "5" {
+		if got := resp.Header.Get("Retry-After"); c.retryAfter != "" && (got == "" || (c.retryAfter == "7200" && got < "7100")) || (c.retryAfter == "5" || c.retryAfter == "60") && got != c.retryAfter {
 			t.Errorf("%s/%s: Retry-After %q", c.sn.Mode, c.want, got)
 		}
 	}

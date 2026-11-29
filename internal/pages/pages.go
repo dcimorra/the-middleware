@@ -143,7 +143,8 @@ type Notice struct {
 	// RetryAfter, in seconds, is the header; 0 sends none.
 	RetryAfter int
 	// Robots is the X-Robots-Tag; empty sends noindex, since none of
-	// these pages is the site's content.
+	// these pages is the site's content, except on a 5xx, which sends
+	// none: see Render.
 	Robots string
 	// Theme is the design; empty is the house's.
 	Theme string
@@ -154,10 +155,18 @@ type Notice struct {
 func Render(w http.ResponseWriter, r *http.Request, n Notice) {
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
-	if n.Robots == "" {
+	// A 5xx already tells a crawler "not now, keep what you have"; a
+	// noindex beside it reads as "and drop this page", which is what an
+	// owner whose site was stopped for an hour (by hand or by the guard)
+	// least wants. So a temporary page says nothing about indexing
+	// unless its entry asks to; a 4xx, which is not temporary, keeps
+	// the noindex.
+	if n.Robots == "" && n.Status < 500 {
 		n.Robots = "noindex"
 	}
-	h.Set("X-Robots-Tag", n.Robots)
+	if n.Robots != "" {
+		h.Set("X-Robots-Tag", n.Robots)
+	}
 	if n.RetryAfter > 0 {
 		h.Set("Retry-After", strconv.Itoa(n.RetryAfter))
 	}
@@ -256,9 +265,13 @@ type SiteEntry struct {
 var SiteCatalog = map[string]SiteEntry{
 	// Starting and crashed are told apart: "starting" is worth a reload
 	// in five seconds and says so; "down" is not, and says that instead.
-	"starting":  {503, Waiting, "Starting", "The site is starting. This page reloads by itself.", 5, 5, ""},
-	"down":      {503, Broken, "Not answering", "The site is not answering right now. Please try again in a few minutes.", 30, 0, ""},
-	"stopped":   {503, Nothing, "Switched off", "Its owner has switched it off for now.", 0, 0, "noindex, nofollow"},
+	"starting": {503, Waiting, "Starting", "The site is starting. This page reloads by itself.", 5, 5, ""},
+	"down":     {503, Broken, "Not answering", "The site is not answering right now. Please try again in a few minutes.", 30, 0, ""},
+	// Stopped is temporary however it came about (its owner, the guard),
+	// so it answers like down: a Retry-After a crawler can keep to and no
+	// noindex. It used to send "noindex, nofollow" and no Retry-After,
+	// which asked search engines to forget a site switched off for an hour.
+	"stopped":   {503, Nothing, "Switched off", "Its owner has switched it off for now.", 60, 0, ""},
 	"hold":      {503, Paused, "Maintenance", "It is being worked on and will be back soon.", 300, 0, ""},
 	"hold-404":  {404, Nothing, "Not found", "There is nothing at this address.", 0, 0, "noindex, nofollow"},
 	"hold-410":  {410, Nothing, "Gone", "This site is no longer here.", 0, 0, "noindex, nofollow"},
@@ -275,7 +288,9 @@ var SiteCatalog = map[string]SiteEntry{
 	// say why in a way the visitor can act on ("not from your country"
 	// means reloading will not help) and never what the rule holds; and
 	// a refused robot must not carry an index away from here.
-	"challenge":       {503, Waiting, "Checking", "Checking your browser before letting you in. It takes a moment and there is nothing to do.", 0, 0, "noindex, nofollow"},
+	// The challenge is a 503 a crawler may meet while a site is under
+	// attack: temporary like the rest, so no noindex and a short retry.
+	"challenge":       {503, Waiting, "Checking", "Checking your browser before letting you in. It takes a moment and there is nothing to do.", 30, 0, ""},
 	"notfound":        {404, Nothing, "Not found", "There is nothing at this address.", 0, 0, "noindex, nofollow"},
 	"refused-country": {403, Locked, "Closed", "This site cannot be opened from the country you are connecting from.", 0, 0, "noindex, nofollow"},
 	"refused-bot":     {403, Locked, "Closed", "This site is closed to robots. If you are a person, something in your browser says you are not.", 0, 0, "noindex, nofollow"},
