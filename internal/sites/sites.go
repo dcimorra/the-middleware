@@ -405,6 +405,10 @@ func (m *Manager) SetDisabled(domain string, disabled bool) (Site, error) {
 		return Site{}, fmt.Errorf("manifest: %w", err)
 	}
 	mf.Disabled = disabled
+	// By hand either way, so whatever stopped it before no longer
+	// explains its state: a site the operator stops after the guard did
+	// is the operator's stop, and one started again is running.
+	mf.StoppedBy = nil
 	if err := manifest.Save(dir, mf); err != nil {
 		return Site{}, err
 	}

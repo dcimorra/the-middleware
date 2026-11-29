@@ -55,9 +55,21 @@ type Manifest struct {
 	// Move says what a move to another node leaves behind (see SiteMove).
 	Move     *SiteMove `json:"move,omitempty"`
 	Disabled bool      `json:"disabled,omitempty"`
-	Hold     *Hold     `json:"hold,omitempty"`
-	Access   *Access   `json:"access,omitempty"`
-	WAF      *WAF      `json:"waf,omitempty"`
+	// StoppedBy says who switched the site off when it was not the
+	// operator: the guard, on an intrusion. Without it a stop the house
+	// made on its own looked like one the operator chose, counted as
+	// maintenance and was found by a visitor (Daniel, 29 November 2026).
+	// Starting or stopping the site by hand clears it.
+	StoppedBy *StoppedBy `json:"stopped_by,omitempty"`
+	// KeepRunning is the owner's word that the site is never switched off
+	// by the house: an intrusion still kills the processes it found and
+	// is recorded and pushed, but the site goes on serving, and what was
+	// killed is started again by the engine as after any crash. For a
+	// site whose downtime costs more than the risk of a second attempt.
+	KeepRunning bool    `json:"keep_running,omitempty"`
+	Hold        *Hold   `json:"hold,omitempty"`
+	Access      *Access `json:"access,omitempty"`
+	WAF         *WAF    `json:"waf,omitempty"`
 	// Security decides by what a caller claims to be and where it is
 	// (robots, browsers, countries), and which paths are never served.
 	Security *security.Rules `json:"security,omitempty"`
@@ -326,6 +338,18 @@ func (m *Manifest) MovingWorkers(live bool) []string {
 	return out
 }
 
+// StoppedBy is a stop the house made on its own.
+type StoppedBy struct {
+	// By is who: "guard".
+	By string    `json:"by"`
+	At time.Time `json:"at"`
+	// Rule and Incident name the guard's finding (data/guard/incidents).
+	Rule     string `json:"rule,omitempty"`
+	Incident string `json:"incident,omitempty"`
+	// Reason is the finding in words, for the panel and the status page.
+	Reason string `json:"reason,omitempty"`
+}
+
 // Hold shows a page instead of the site, with the process stopped.
 type Hold struct {
 	Enabled bool   `json:"enabled"`
@@ -582,6 +606,12 @@ func Save(siteDir string, m *Manifest) error {
 	}
 	if err := m.CheckInside(siteDir); err != nil {
 		return err
+	}
+	if !m.Disabled {
+		// A site that runs was started again, however: through the panel,
+		// a patch of disabled, the file edited by hand. Who stopped it
+		// once must not explain the next stop, which may be the operator's.
+		m.StoppedBy = nil
 	}
 	data, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {

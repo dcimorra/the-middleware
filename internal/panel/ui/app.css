@@ -390,6 +390,7 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 20px 0; }
 .icon-btn.sm { width: 30px; height: 30px; border-radius: 8px; }
 .icon-btn.sm .ico { width: 16px; height: 16px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.keep-actions { margin-top: 8px; }
 
 /* ---------- forms ---------- */
 .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; min-width: 0; }

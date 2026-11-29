@@ -112,7 +112,8 @@ never shell strings. Paths are relative to the site folder.
 
 Exactly one of these decides, checked in this order:
 
-1. `disabled: true` → the "stopped" page. No process runs.
+1. `disabled: true` → the "stopped" page. No process runs. `stopped_by`
+   says when the house, not the operator, stopped it (below).
 2. `hold.enabled: true` → the holding page. No process runs.
 3. `run` → the supervised instance. Started, health-checked, handed over.
    With `services`, each of the site's names is its service's (below).
@@ -156,6 +157,43 @@ is shown and sent as `Retry-After`.
 `needs` names what the site needs up: another site, or `worker@site`. A first
 start waits up to a minute for them, then starts anyway and says so; the
 panel names whatever is missing now.
+
+## When the house stops a site: `stopped_by` and `keep_running`
+
+The guard (docs/security.md) answers an intrusion by killing the processes
+that did it and switching the site off, `disabled: true`, so the decision
+survives a restart. It also writes who did it and why:
+
+```json
+"disabled": true,
+"stopped_by": { "by": "guard", "at": "2026-11-29T09:12:03Z", "rule": "tmp-binary",
+                "incident": "20261129T091203…", "reason": "a site process runs a binary from a temporary folder: binary /tmp/x" }
+```
+
+A stop like this is the house's, not the operator's, and is treated as
+one: the site's page says it at the top with Start beside it, the
+dashboard lists it with the sites in trouble, the push says the site was
+stopped, and the status page counts it as down, not as maintenance.
+Starting or stopping the site by hand, or anything that leaves `disabled`
+false, clears `stopped_by`.
+
+```json
+"keep_running": true
+```
+
+`keep_running` is the owner's word that the house never switches the site
+off. An intrusion is still found, its processes still killed, the incident
+still written and pushed ("kept running"); the site goes on serving, and if
+what was killed was the site's own process the engine starts it again as
+after any crash. It is for a site whose downtime costs more than the risk
+of a second attempt, and it is a trade: an intruder who comes back in finds
+the site up. In the panel it is the "Never stop" card on the site's page,
+for the owner only; a delegated user cannot change it (nor write
+`stopped_by`).
+
+Whatever can write the manifest can set it: for a site that runs as a
+process, the site's own code can, as it could already clear `disabled`.
+The kill, which is what cuts an intruder off, happens either way.
 
 ## The site door (the AI gateway): `claude_api` and `claude`
 
@@ -235,6 +273,10 @@ itself handed over, its manifest included (a container guest gets the host's
   folder only if the host has a copy there too.
 - A name that is no site of the node lends nothing until one is, and the
   panel marks it.
+- The guard knows the pass: a guest working in its host's folder, or naming
+  it in a command, is doing what it was let in to do, and the guard's
+  "another site's folder" rule does not fire for it. Nor do the credential
+  rules for what lies inside that folder, as for the guest's own.
 
 In the panel it is the first card under the site's Access tab; from a shell,
 `middleware site guests <domain> [add <site> [read|write] | rm <site>]`. A
@@ -967,8 +1009,9 @@ with `Access-Control-Allow-Origin: *` for a badge elsewhere.
 
 The house counts every site, page or not, once a minute: up when its
 health check passes (a static site whenever the house answers),
-down when it fails or the site cannot start, maintenance when it is held,
-stopped or disabled. Maintenance is shown and not counted against the
+down when it fails or the site cannot start or the house stopped it on its
+own (`stopped_by`), maintenance when it is held, stopped or disabled by the
+operator. Maintenance is shown and not counted against the
 uptime. An outage is two minutes down in a row or more: one bad minute is
 a restart nobody saw. The page shows no reasons (they are the house's
 error messages); `GET /api/v1/sites/<domain>/uptime` has them.

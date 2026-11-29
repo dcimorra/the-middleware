@@ -54,6 +54,12 @@ func lockedKeys(m *manifest.Manifest) map[string]any {
 		// at another site would promote over a site that is not theirs.
 		"staging":  m.Staging,
 		"previews": m.Previews,
+		// Whether the guard may switch the site off: a delegate who
+		// could set it would decide what the house does with an
+		// intrusion in a site that is not theirs. And who stopped it is
+		// the house's record, not the delegate's to write.
+		"keep_running": m.KeepRunning,
+		"stopped_by":   m.StoppedBy,
 	}
 	// The agent's provider and model are the user's to pick among those
 	// the operator turned on (the chat picker writes them here on the

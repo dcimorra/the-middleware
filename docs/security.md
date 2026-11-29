@@ -332,7 +332,14 @@ trusted for a week, as after a login.
 **Guard.** Rules written in code (a site writing outside its folder, a
 process spawning a browser, `npm audit` findings, a port that should not be
 listening) produce incidents; the rule decides and acts, and only then may a
-model be asked to explain. Who presses the button is never a model.
+model be asked to explain. Who presses the button is never a model. An
+intrusion kills the processes and switches the site off, writing
+`stopped_by` in its manifest so the panel, the dashboard, the push and the
+status page say the house did it; a site its owner marked `keep_running`
+is never switched off, only its offending processes killed
+(docs/manifest.md). A site that another takes in (`guests`) lends its folder
+on purpose, and the guard does not count the guest working there as
+entering another site.
 
 **Inbound.** The tunnel door exposes no port; the ports door exposes 80/443
 with certificates obtained for the domains this installation serves and no

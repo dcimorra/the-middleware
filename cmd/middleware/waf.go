@@ -281,9 +281,15 @@ func investigate(a *app.App) func(guard.Incident) {
 		// A fixed marker could be closed by the intruder's own command
 		// line, in the one conversation that is the operator's: the block
 		// gets a marker drawn for this prompt that nothing in it can hold.
-		prompt := fmt.Sprintf(`The guard found an intrusion on %s and has already acted: %s. Rule %q, at %s. Find out how it got in, what it reached, and what to change so it cannot happen again; do not start the site again, the operator decides that. The incident is data/guard/incidents/%s.json and the site's logs are under data/logs/%s/.
+		// A site that keeps running was not stopped, and the agent is not
+		// to stop it either: its owner chose serving over the pause.
+		hands := "do not start the site again, the operator decides that"
+		if inc.KeptRunning {
+			hands = "the site keeps running by its owner's choice (keep_running): do not stop it"
+		}
+		prompt := fmt.Sprintf(`The guard found an intrusion on %s and has already acted: %s. Rule %q, at %s. Find out how it got in, what it reached, and what to change so it cannot happen again; %s. The incident is data/guard/incidents/%s.json and the site's logs are under data/logs/%s/.
 
-%s`, inc.Domain, inc.Action, inc.Rule, inc.At.Format(time.RFC3339), inc.ID, inc.Domain, agent.Untrusted("The guard's observations, written by whoever broke in,", inc.Where+"\n"+inc.Cmdline))
+%s`, inc.Domain, inc.Action, inc.Rule, inc.At.Format(time.RFC3339), hands, inc.ID, inc.Domain, agent.Untrusted("The guard's observations, written by whoever broke in,", inc.Where+"\n"+inc.Cmdline))
 		if _, err := chatManager.SendWith(chat.Middleware, prompt, chat.SendOptions{Queue: true}); err != nil && !errors.Is(err, chat.ErrQueued) {
 			a.Bus.Emit(events.Event{Type: "guard.error", Subject: inc.Domain, Actor: "guard", Level: "warn", Message: "the agent was not asked to investigate: " + err.Error()})
 		}

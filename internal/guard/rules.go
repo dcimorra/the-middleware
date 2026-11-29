@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/dcimorra/the-middleware/internal/guests"
 )
 
 // Levels a rule can report at.
@@ -155,7 +157,17 @@ func init() {
 				if len(v.Proc.Cmdline) == 0 {
 					return "", false
 				}
-				r, where, ok := MatchText(strings.Join(v.Proc.Cmdline, " "), v.Site.Home, v.Site.Dir)
+				line := strings.Join(v.Proc.Cmdline, " ")
+				r, where, ok := MatchText(line, v.Site.Home, v.Site.Dir)
+				if ok && r.Key == tr.Key {
+					// Judged again with the folders its hosts lent it taken
+					// out too, only now: reading every manifest on every
+					// sweep for a line that matched nothing is the common
+					// case paid for the rare one.
+					if hosts := hostDirs(v.SitesDir, v.Site.Domain); len(hosts) > 0 {
+						r, where, ok = MatchText(line, append([]string{v.Site.Home, v.Site.Dir}, hosts...)...)
+					}
+				}
 				return where, ok && r.Key == tr.Key
 			}})
 	}
@@ -191,7 +203,28 @@ func foreignSite(v View, path string) string {
 	if domain == "" || domain == v.Site.Domain || !strings.Contains(domain, ".") {
 		return ""
 	}
+	// A site the other one took in (its manifest's guests, given in the
+	// panel) works in that folder by the host's word: the jail mounts it
+	// there on purpose. Before this, the guard cut every command a guest
+	// ran in its host's folder as an intrusion, and switched the guest
+	// off for doing what it had been let in to do. Read or write alike:
+	// which of the two the jail enforces, not the guard.
+	if _, granted := guests.In(filepath.Join(v.SitesDir, domain))[v.Site.Domain]; granted {
+		return ""
+	}
 	return domain
+}
+
+// hostDirs are the folders of the sites that take domain in.
+func hostDirs(sitesDir, domain string) []string {
+	if sitesDir == "" {
+		return nil
+	}
+	var out []string
+	for _, g := range guests.Of(filepath.Dir(filepath.Clean(sitesDir)), domain) {
+		out = append(out, g.Dir)
+	}
+	return out
 }
 
 // houseBinary is the running middleware's own executable, resolved.
