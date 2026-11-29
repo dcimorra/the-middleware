@@ -2668,5 +2668,15 @@
   "browsers.colSite": "Lo tiene",
   "browsers.colFor": "Para",
   "browsers.colSince": "Desde",
-  "browsers.colUsed": "Última orden"
+  "browsers.colUsed": "Última orden",
+  "dash.why.stopped_by_guard": "parado por el guardián",
+  "keep.title": "No detener nunca",
+  "keep.on": "Activado",
+  "keep.hint": "El guardián no apagará este sitio aunque detecte una intrusión: mata los procesos que la cometen, lo anota y te avisa, y el sitio sigue sirviendo (lo que se mató vuelve a arrancar solo). Para sitios en los que estar parado cuesta más que el riesgo de un segundo intento. Desactivado, el guardián para el sitio hasta que lo arranques.",
+  "keep.turnedOn": "El guardián ya no parará este sitio",
+  "keep.turnedOff": "El guardián volverá a parar este sitio ante una intrusión",
+  "keep.stoppedTitle": "El guardián paró este sitio.",
+  "keep.stoppedBody": "El {when}, por: {reason}. Los visitantes ven la página de sitio parado hasta que lo arranques.",
+  "keep.seeIncident": "Ver el incidente",
+  "status.stoppedByGuard": "parado por el guardián"
 }

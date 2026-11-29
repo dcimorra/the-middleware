@@ -3,7 +3,9 @@
 // each against rules written in code. A suspicious finding is an event; an
 // intrusion kills the process tree and switches the site off through its
 // manifest, so the decision survives a restart and the operator finds the
-// site stopped with an incident that says why.
+// site stopped with an incident that says why (manifest stopped_by). A
+// site whose owner set keep_running is never switched off: the kill is
+// the whole answer, and the engine starts again whatever it took.
 //
 // The guard decides with rules, never with a model: it is the one place in
 // the house that presses a button on its own, and a button pressed by
@@ -55,6 +57,11 @@ type Incident struct {
 	PID       int       `json:"pid,omitempty"`
 	Cmdline   string    `json:"cmdline,omitempty"`
 	Dismissed bool      `json:"dismissed,omitempty"`
+	// Stopped is an intrusion that switched the site off; KeptRunning one
+	// that did not, because the owner set keep_running. The panel reads
+	// these, not Action, which is words.
+	Stopped     bool `json:"stopped,omitempty"`
+	KeptRunning bool `json:"kept_running,omitempty"`
 }
 
 // Options configure a Guard.
@@ -284,6 +291,12 @@ func (g *Guard) judgeLogs(site SiteInfo, tree []*Process, byPID map[int]*Process
 	for _, path := range site.Logs {
 		for _, line := range g.newLines(path) {
 			r, where, ok := MatchLog(line, site.Home, site.Dir)
+			if ok {
+				// What its hosts lent it is its own too (rules.go).
+				if hosts := hostDirs(g.opts.SitesDir, site.Domain); len(hosts) > 0 {
+					r, where, ok = MatchLog(line, append([]string{site.Home, site.Dir}, hosts...)...)
+				}
+			}
 			if !ok {
 				continue
 			}
@@ -401,7 +414,7 @@ func (g *Guard) recently(key string) bool {
 }
 
 // act records the incident and, for an intrusion, kills the tree and
-// disables the site. The site is disabled before the kill: if the kill
+// disables the site (unless it keeps running). The site is disabled before the kill: if the kill
 // fails (a process we may not signal), the manifest still says stopped and
 // the engine's own stop path gets a turn.
 func (g *Guard) act(site SiteInfo, rule Rule, p Process, where string, byPID map[int]*Process, disabled *bool, killed map[int]bool) Incident {
@@ -424,10 +437,15 @@ func (g *Guard) act(site SiteInfo, rule Rule, p Process, where string, byPID map
 		typ = "guard.intrusion"
 		var actions []string
 		if !*disabled {
-			if err := g.disable(site); err != nil {
+			switch stopped, err := g.disable(site, inc, rule.Description+": "+where); {
+			case err != nil:
 				actions = append(actions, "disable failed: "+err.Error())
-			} else {
+			case stopped:
 				actions = append(actions, "site disabled")
+				inc.Stopped = true
+			default:
+				actions = append(actions, "site kept running (keep_running): what was killed starts again")
+				inc.KeptRunning = true
 			}
 			*disabled = true
 		}
@@ -443,7 +461,7 @@ func (g *Guard) act(site SiteInfo, rule Rule, p Process, where string, byPID map
 	}
 	g.emit(events.Event{Type: typ, Subject: site.Domain, Actor: "guard", Level: level,
 		Message: rule.Description + ": " + where,
-		Data:    map[string]any{"id": inc.ID, "rule": rule.Key, "pid": p.PID, "action": inc.Action}})
+		Data:    map[string]any{"id": inc.ID, "rule": rule.Key, "pid": p.PID, "action": inc.Action, "stopped": inc.Stopped, "kept_running": inc.KeptRunning}})
 	// Only after acting: the rule decides and cuts, and only then may a
 	// model be asked to explain. The other way round, a turn takes a
 	// minute and the theft takes milliseconds.
@@ -453,16 +471,31 @@ func (g *Guard) act(site SiteInfo, rule Rule, p Process, where string, byPID map
 	return inc
 }
 
-func (g *Guard) disable(site SiteInfo) error {
+// disable switches the site off through its manifest and says who did
+// it, unless the owner set keep_running: then nothing is written, the
+// kill alone answers the intrusion, and stopped is false.
+//
+// keep_running is read from the file at this moment, so whoever can write
+// the manifest can also keep the guard from stopping the site. That is no
+// new opening: they could as well clear disabled a second later, and the
+// kill, which is what cuts the intruder off, happens either way.
+func (g *Guard) disable(site SiteInfo, inc Incident, reason string) (stopped bool, err error) {
 	m, err := manifest.Load(site.Dir)
 	if err != nil {
-		return err
+		return false, err
+	}
+	if m.KeepRunning {
+		return false, nil
 	}
 	if m.Disabled {
-		return nil
+		return true, nil
 	}
 	m.Disabled = true
-	return manifest.Save(site.Dir, m)
+	m.StoppedBy = &manifest.StoppedBy{By: "guard", At: inc.At, Rule: inc.Rule, Incident: inc.ID, Reason: reason}
+	if err := manifest.Save(site.Dir, m); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // killTree kills pid and everything below it, leaves first so nothing

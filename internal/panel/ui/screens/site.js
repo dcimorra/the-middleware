@@ -35,6 +35,7 @@ import { databaseTab } from "./site-database.js";
 import { doorCard } from "./site-door.js";
 import { clusterCard } from "./site-cluster.js";
 import { statusCard } from "./site-status.js";
+import { stoppedByNotice, keepRunningCard } from "./site-keep.js";
 import { canaryCard } from "./site-canary.js";
 import { previewsCard } from "./site-previews.js";
 import { stagingCard } from "./site-staging.js";
@@ -658,6 +659,7 @@ function overviewTab(domain) {
     }
 
     const problems = [
+      stoppedByNotice(m, startIt),
       s.error ? notice("bad", h("strong", null, t("site.error")), " ", s.error) : null,
       (s.missing || []).length ? notice("warn", h("strong", null, t("site.missing")), h("ul", { class: "site-missing" }, ...s.missing.map((x) => h("li", null, x)))) : null,
     ];
@@ -683,6 +685,7 @@ function overviewTab(domain) {
       serves && can(domain, "code") ? httpsCard(m) : null,
       serves && can(domain, "code") && !unmanaged && m.run && !m.run.port ? canaryCard(domain, m) : null,
       serves && can(domain, "code") && !unmanaged ? statusCard(domain, m) : null,
+      serves && owner && !unmanaged && (m.run || m.services) ? keepRunningCard(domain, m) : null,
       unmanaged || !door ? null : door,
 
       unmanaged ? null : envCard,

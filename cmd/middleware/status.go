@@ -108,11 +108,20 @@ func (h *statusHook) observe() {
 }
 
 // siteStatus is what a minute of a site counts as. A hold, a stop or a
-// disabled site is maintenance, the operator's choice; a static site is
+// disabled site is maintenance, the operator's choice, unless the house
+// stopped it on its own (stopped_by), which is down; a static site is
 // up whenever the house is, because the house is what serves it.
 func siteStatus(sn engine.Snapshot) (status.State, string) {
 	m := sn.Manifest
 	switch {
+	case m != nil && m.Disabled && m.StoppedBy != nil:
+		// Off, but not by the operator's choice: every visitor gets the
+		// stopped page, and that is an outage, not maintenance.
+		reason := "stopped by the " + m.StoppedBy.By
+		if m.StoppedBy.Reason != "" {
+			reason += ": " + m.StoppedBy.Reason
+		}
+		return status.Down, reason
 	case m != nil && m.Hold != nil, sn.Mode == manifest.ModeDisabled, m != nil && m.Disabled:
 		return status.Maintenance, ""
 	case sn.Mode == manifest.ModeStatic:

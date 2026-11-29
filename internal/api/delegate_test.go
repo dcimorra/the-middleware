@@ -176,9 +176,17 @@ func TestADelegateCannotChangeWhatTheOwnerDecides(t *testing.T) {
 	if res, out := bob.call("PUT", "/api/v1/sites/mine.example/file?path=site.json", raw); res.StatusCode != 403 || !strings.Contains(text(out), "upstream") {
 		t.Fatalf("site.json through the files: %d %s", res.StatusCode, text(out))
 	}
+	// Whether the guard may stop the site is what the house does with an
+	// intrusion in it: the owner's.
+	if res, out := bob.call("PATCH", "/api/v1/sites/mine.example/manifest", map[string]any{"keep_running": true}); res.StatusCode != 403 || !strings.Contains(text(out), "keep_running") {
+		t.Fatalf("keep_running: %d %s", res.StatusCode, text(out))
+	}
 	// The operator is not held to it.
 	if res, out := f.call("PATCH", "/api/v1/sites/mine.example/manifest", map[string]any{"aliases": []string{"also.example"}}); res.StatusCode != 200 {
 		t.Fatalf("operator: %d %s", res.StatusCode, text(out))
+	}
+	if res, out := f.call("PATCH", "/api/v1/sites/mine.example/manifest", map[string]any{"keep_running": true}); res.StatusCode != 200 {
+		t.Fatalf("operator keep_running: %d %s", res.StatusCode, text(out))
 	}
 }
 

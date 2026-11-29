@@ -13,7 +13,8 @@ import (
 // and the only things this house pushes.
 const (
 	// KindIntrusion is a guard rule of the intrusion level firing (the
-	// site is stopped by then: the rule acts first, then tells).
+	// site is stopped by then unless it keeps running: the rule acts
+	// first, then tells).
 	KindIntrusion = "intrusion"
 	// KindCritical is something that needs looking at today: a panic in
 	// the supervisor, a critical vulnerability in a site's dependencies.
@@ -53,7 +54,16 @@ func For(e events.Event) (Message, bool) {
 	}
 	switch e.Type {
 	case "guard.intrusion":
-		return Message{Kind: KindIntrusion, Title: "Intrusion on " + orHouse(site), Body: e.Message, URL: link("activity"), Tag: "intrusion-" + site}, true
+		// Said in the title whether the site is down now: the operator
+		// who reads "intrusion" and nothing else finds out it was
+		// switched off when a visitor does.
+		title := "Intrusion on " + orHouse(site)
+		if stopped, _ := e.Data["stopped"].(bool); stopped {
+			title = orHouse(site) + " was stopped: intrusion"
+		} else if kept, _ := e.Data["kept_running"].(bool); kept {
+			title = "Intrusion on " + orHouse(site) + ", kept running"
+		}
+		return Message{Kind: KindIntrusion, Title: title, Body: e.Message, URL: link("activity"), Tag: "intrusion-" + site}, true
 	case "middleware.panic":
 		return Message{Kind: KindCritical, Title: "The supervisor panicked", Body: e.Message, URL: "/#/events", Tag: "panic"}, true
 	case "deps.critical":

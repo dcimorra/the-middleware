@@ -510,3 +510,110 @@ func TestAJailsInitFromAHouseUnderTmpIsNotAnIntrusion(t *testing.T) {
 		t.Fatalf("incidents %+v kills %v: the house's binary is not a dropper, the one beside it is", incs, kills.sorted())
 	}
 }
+
+// The house stopping a site says so in the manifest, and an owner who
+// marked the site keep_running finds it serving: the intruder's
+// processes die, nothing is switched off. Daniel found a site stopped
+// only by visiting it, on 29 November 2026.
+func TestAnIntrusionSaysWhoStoppedTheSiteAndKeepRunningKeepsItUp(t *testing.T) {
+	fp := newFakeProc(t)
+	h := newHouse(t)
+	a := h.site("a.example", 100, 33001)
+	b := h.site("b.example", 200, 33002)
+	mb, _ := manifest.Load(b.Dir)
+	mb.KeepRunning = true
+	if err := manifest.Save(b.Dir, mb); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []struct {
+		dir  string
+		root int
+	}{{a.Dir, 100}, {b.Dir, 200}} {
+		fp.add(procSpec{pid: s.root, ppid: 1, comm: "server", cmdline: []string{"./server"}, cwd: s.dir, exe: s.dir + "/server", startSec: 10})
+		fp.add(procSpec{pid: s.root + 1, ppid: s.root, pgid: s.root, comm: "x", cmdline: []string{"/tmp/.x/payload"}, cwd: s.dir, exe: "/tmp/.x/payload", startSec: 50})
+	}
+	kills := &killLog{}
+	g, bus := newGuard(t, fp, h, kills, time.Unix(fp.bootUnix+600, 0))
+	ch, stop := bus.Subscribe()
+	defer stop()
+	incs, err := g.Sweep()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(incs) != 2 || fmt.Sprint(kills.sorted()) != "[101 201]" {
+		t.Fatalf("incidents %+v kills %v: both droppers die, both roots live", incs, kills.sorted())
+	}
+	by := map[string]Incident{}
+	for _, inc := range incs {
+		by[inc.Domain] = inc
+	}
+	if inc := by["a.example"]; !inc.Stopped || inc.KeptRunning || !strings.Contains(inc.Action, "site disabled") {
+		t.Fatalf("a.example: %+v", inc)
+	}
+	if inc := by["b.example"]; inc.Stopped || !inc.KeptRunning || !strings.Contains(inc.Action, "kept running") {
+		t.Fatalf("b.example: %+v", inc)
+	}
+	ma, _ := manifest.Load(a.Dir)
+	if !ma.Disabled || ma.StoppedBy == nil || ma.StoppedBy.By != "guard" || ma.StoppedBy.Rule != "tmp-binary" || ma.StoppedBy.Incident != by["a.example"].ID || !strings.Contains(ma.StoppedBy.Reason, "/tmp/.x/payload") {
+		t.Fatalf("a.example's manifest: disabled %v stopped_by %+v", ma.Disabled, ma.StoppedBy)
+	}
+	if mb, _ := manifest.Load(b.Dir); mb.Disabled || mb.StoppedBy != nil || !mb.KeepRunning {
+		t.Fatalf("b.example's manifest was touched: %+v", mb)
+	}
+	seen := map[string]events.Event{}
+	for len(seen) < 2 {
+		select {
+		case ev := <-ch:
+			if ev.Type == "guard.intrusion" {
+				seen[ev.Subject] = ev
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("intrusion events: %+v", seen)
+		}
+	}
+	if seen["a.example"].Data["stopped"] != true || seen["b.example"].Data["kept_running"] != true {
+		t.Fatalf("events: %+v", seen)
+	}
+	// Started by hand, the record goes: the next stop may be the operator's.
+	ma.Disabled = false
+	if err := manifest.Save(a.Dir, ma); err != nil {
+		t.Fatal(err)
+	}
+	if ma, _ = manifest.Load(a.Dir); ma.StoppedBy != nil {
+		t.Fatalf("stopped_by outlived the start: %+v", ma.StoppedBy)
+	}
+}
+
+// A site another one took in (guests) works in that folder because the
+// host said so in the panel: that is no intrusion, and the guard used to
+// cut it and switch the guest off. Without the pass it still is one.
+func TestAGuestWorkingInItsHostsFolderIsNoIntrusion(t *testing.T) {
+	fp := newFakeProc(t)
+	h := newHouse(t)
+	guest := h.site("new.example", 100, 33001)
+	host := h.site("old.example", 200, 33002)
+	other := h.site("other.example", 300, 33003)
+	mh, _ := manifest.Load(host.Dir)
+	mh.Guests = map[string]string{"new.example": manifest.GuestRead}
+	if err := manifest.Save(host.Dir, mh); err != nil {
+		t.Fatal(err)
+	}
+	fp.add(procSpec{pid: 100, ppid: 1, comm: "server", cmdline: []string{"./server"}, cwd: guest.Dir, exe: guest.Dir + "/server", startSec: 10})
+	// Copying the old site's code and reading its secrets: lent whole.
+	fp.add(procSpec{pid: 101, ppid: 100, pgid: 100, comm: "cp", cmdline: []string{"cp", "-r", host.Dir + "/src", guest.Dir + "/old"}, cwd: host.Dir, exe: "/bin/cp", startSec: 20})
+	fp.add(procSpec{pid: 102, ppid: 100, pgid: 100, comm: "cat", cmdline: []string{"cat", host.Dir + "/.aws/credentials"}, cwd: guest.Dir, exe: "/bin/cat", startSec: 21})
+	fp.add(procSpec{pid: 200, ppid: 1, comm: "server", cmdline: []string{"./server"}, cwd: host.Dir, exe: host.Dir + "/server", startSec: 10})
+	fp.add(procSpec{pid: 300, ppid: 1, comm: "server", cmdline: []string{"./server"}, cwd: other.Dir, exe: other.Dir + "/server", startSec: 10})
+	kills := &killLog{}
+	g, _ := newGuard(t, fp, h, kills, time.Unix(fp.bootUnix+600, 0))
+	if incs, _ := g.Sweep(); len(incs) != 0 || len(kills.sorted()) != 0 || h.disabled("new.example") {
+		t.Fatalf("a guest with a pass: incidents %+v kills %v", incs, kills.sorted())
+	}
+
+	// The same, in a site nobody let in.
+	fp.add(procSpec{pid: 301, ppid: 300, pgid: 300, comm: "cp", cmdline: []string{"cp", "-r", host.Dir + "/src", "."}, cwd: other.Dir, exe: "/bin/cp", startSec: 30})
+	incs, _ := g.Sweep()
+	if len(incs) != 1 || incs[0].Domain != "other.example" || incs[0].Rule != "foreign-site" || !h.disabled("other.example") {
+		t.Fatalf("a site without a pass: %+v", incs)
+	}
+}

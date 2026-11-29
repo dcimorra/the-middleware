@@ -332,6 +332,10 @@ func (s *Server) nodeSummary(w http.ResponseWriter, r *http.Request) (any, error
 				switch {
 				case !site.Managed:
 					c.Trouble = append(c.Trouble, SiteTrouble{Domain: site.Domain, Why: "unmanaged"})
+				case mode == manifest.ModeDisabled && site.Manifest != nil && site.Manifest.StoppedBy != nil:
+					// Stopped, but not by the operator: counted with the
+					// stopped ones it was found by a visitor, not here.
+					c.Trouble = append(c.Trouble, SiteTrouble{Domain: site.Domain, Why: "stopped_by_" + site.Manifest.StoppedBy.By})
 				case mode == manifest.ModeDisabled || mode == manifest.ModeHold:
 					c.Stopped++
 				case site.Handing:

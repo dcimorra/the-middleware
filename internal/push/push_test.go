@@ -208,3 +208,13 @@ func TestOnlyTheListedEventsArePushed(t *testing.T) {
 		t.Error("an http endpoint was accepted")
 	}
 }
+
+// The title says whether the site is down now: "intrusion" alone left the
+// operator to find the stop by visiting the site.
+func TestAnIntrusionPushSaysWhetherTheSiteWasStopped(t *testing.T) {
+	stopped, _ := For(events.Event{Type: "guard.intrusion", Subject: "a.example", Data: map[string]any{"stopped": true}})
+	kept, _ := For(events.Event{Type: "guard.intrusion", Subject: "a.example", Data: map[string]any{"kept_running": true}})
+	if !strings.Contains(stopped.Title, "stopped") || !strings.Contains(kept.Title, "kept running") {
+		t.Fatalf("titles: %q, %q", stopped.Title, kept.Title)
+	}
+}

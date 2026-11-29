@@ -40,6 +40,10 @@ export function aliveStatus(site) {
   }
   if (mode === "static" || mode === "upstream") return h("span", { class: "status" }, h("span", { class: "dot ok" }), t("status.serving"));
   if (mode === "hold") return h("span", { class: "status" }, h("span", { class: "dot warn" }), t("status.held"));
+  // Stopped by the house, not the operator: red, and said, so a list of
+  // sites does not file it with the ones paused on purpose.
+  const by = site.manifest && site.manifest.disabled && site.manifest.stopped_by;
+  if (mode === "stopped" && by) return h("span", { class: "status", title: by.reason || "" }, h("span", { class: "dot bad" }), t("status.stoppedByGuard"));
   if (mode === "stopped") return h("span", { class: "status" }, h("span", { class: "dot" }), t("status.stopped"));
   if (mode === "project") return h("span", { class: "status" }, h("span", { class: "dot" }), t("status.project"));
   return h("span", { class: "status" }, h("span", { class: "dot" }), t("status.notServed"));

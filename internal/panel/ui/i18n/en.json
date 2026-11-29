@@ -2668,5 +2668,15 @@
   "browsers.colSite": "Held by",
   "browsers.colFor": "For",
   "browsers.colSince": "Since",
-  "browsers.colUsed": "Last command"
+  "browsers.colUsed": "Last command",
+  "dash.why.stopped_by_guard": "stopped by the guard",
+  "keep.title": "Never stop",
+  "keep.on": "On",
+  "keep.hint": "The guard will not switch this site off even when it finds an intrusion: it kills the processes doing it, records it and tells you, and the site goes on serving (what was killed starts again on its own). For sites where being down costs more than the risk of a second attempt. Off, the guard stops the site until you start it.",
+  "keep.turnedOn": "The guard will no longer stop this site",
+  "keep.turnedOff": "The guard will stop this site again on an intrusion",
+  "keep.stoppedTitle": "The guard stopped this site.",
+  "keep.stoppedBody": "On {when}, for: {reason}. Visitors get the stopped page until you start it.",
+  "keep.seeIncident": "See the incident",
+  "status.stoppedByGuard": "stopped by the guard"
 }
