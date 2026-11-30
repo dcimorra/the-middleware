@@ -11,10 +11,11 @@
 // before it can use the challenge page itself as a lever; the global
 // switch for it lives in this policy.
 //
-// Country lookups are not built in. The Country field takes a function;
-// the house wires the edge's CF-IPCountry header (internal/edge, believed
-// only from a trusted hop), and a GeoIP module can replace it. With no
-// function every request has country "" and country rules never match.
+// Country lookups are not built in here. The Country field takes a
+// function; the house wires internal/edge's answer, which is Cloudflare's
+// CF-IPCountry from a trusted hop and the house's own table
+// (internal/geoip) for everyone else. With no function every request has
+// country "" and country rules never match.
 package waf
 
 import (

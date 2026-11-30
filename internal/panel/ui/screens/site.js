@@ -24,7 +24,6 @@ import { logsTab } from "./site-logs.js";
 import { filesTab } from "./site-files.js";
 import { chatTab } from "./site-chat.js";
 import { accessTab } from "./site-access.js";
-import { securityTab } from "./site-security.js";
 import { activityTab } from "./site-activity.js";
 import { visitsTab } from "./site-visits.js";
 import { networkTab } from "./site-network.js";
@@ -47,8 +46,8 @@ import { specsTab } from "./site-specs.js";
 // so instead of offering a button that fails.
 let shotsOff = false;
 
-const TABS = ["overview", "activity", "visits", "network", "resources", "manifest", "logs", "files", "chat", "tasks", "backups", "database", "specs", "access", "security", "cache", "cluster", "moves"];
-const TAB_ICON = { overview: "gauge", activity: "activity", visits: "chart", network: "wifi", resources: "cpu", manifest: "code", logs: "list", files: "folder", chat: "chat", tasks: "clock", backups: "history", database: "box", specs: "file", access: "lock", security: "shield", cache: "box", cluster: "server", moves: "upload" };
+const TABS = ["overview", "activity", "visits", "network", "resources", "manifest", "logs", "files", "chat", "tasks", "backups", "database", "specs", "access", "cache", "cluster", "moves"];
+const TAB_ICON = { overview: "gauge", activity: "activity", visits: "chart", network: "wifi", resources: "cpu", manifest: "code", logs: "list", files: "folder", chat: "chat", tasks: "clock", backups: "history", database: "box", specs: "file", access: "shield", cache: "box", cluster: "server", moves: "upload" };
 
 // The tabs a delegated user sees, by what opens them: the WAF, the edge
 // cache, the house's guard, the site's resources, its cluster and the
@@ -65,6 +64,11 @@ function resourcesTab(domain, s) {
 
 export function siteScreen({ domain, tab, query }) {
   const shownTabs = delegate() ? TABS.filter((k) => DELEGATE_TABS[k] && can(domain, DELEGATE_TABS[k])) : TABS;
+  // Security was a tab of its own; it is a section of the access tab now,
+  // and an address saved to the old tab opens there, on under attack.
+  // ?s=<section> opens the access tab on any of its sections.
+  let focus = (query && query.get("s")) || "";
+  if (tab === "security") { tab = "access"; focus = focus || "attack"; }
   const active = shownTabs.includes(tab) ? tab : "overview";
   // ?worker=name opens the logs or the activity on that worker (the
   // workers card links there).
@@ -137,8 +141,7 @@ export function siteScreen({ domain, tab, query }) {
       case "backups": view = backupsTab(domain); break;
       case "database": view = databaseTab(domain); break;
       case "specs": view = specsTab(domain); break;
-      case "access": view = accessTab(domain); break;
-      case "security": view = securityTab(domain); break;
+      case "access": view = accessTab(domain, focus); break;
       case "activity": view = activityTab(domain, pickWorker); break;
       case "visits": view = visitsTab(domain); break;
       case "network": view = networkTab(domain); break;

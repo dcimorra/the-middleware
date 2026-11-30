@@ -1,6 +1,6 @@
 // Package edge decides which hop in front of the house is believed about the
 // client: who it is (CF-Connecting-IP, X-Forwarded-For), where it is
-// (CF-IPCountry) and how it came (X-Forwarded-Proto). There is one answer
+// (CF-IPCountry, else the house's own table, internal/geoip) and how it came (X-Forwarded-Proto). There is one answer
 // for the whole house, here, because three copies of it (the WAF, the
 // login brake, the proxy) said three different things in V2's first draft:
 // the WAF believed loopback only, the login believed anyone, and the proxy
@@ -14,6 +14,8 @@ import (
 	"os"
 	"strings"
 	"sync/atomic"
+
+	"github.com/dcimorra/the-middleware/internal/geoip"
 )
 
 // cloudflareRanges are the addresses Cloudflare's proxy connects from, as
@@ -142,13 +144,29 @@ func ClientIP(r *http.Request) net.IP {
 	return remote
 }
 
-// Country is the edge's country code for the client, or "" when the hop
-// is not trusted to say.
+// Country is the client's country code: the edge's when a trusted hop
+// says one, else the house's own table's for the address ClientIP
+// believes, else "".
+//
+// It used to be the edge's or nothing, and without Cloudflare's proxy in
+// front (grey cloud, the 443 door reached directly) nothing was every
+// request's answer: every country rule matched no one, and an allow list
+// by country let no one in. Cloudflare still goes first when it speaks,
+// because it sees the visitor and its data is better than a monthly
+// table. Its "XX" (it does not know) is asked of the table too, and kept
+// when the table does not know either; "T1" (Tor) is Cloudflare's only.
 func Country(r *http.Request) string {
-	if !Trusted(r) {
-		return ""
+	cf := ""
+	if Trusted(r) {
+		cf = strings.ToUpper(strings.TrimSpace(r.Header.Get("CF-IPCountry")))
+		if cf != "" && cf != "XX" {
+			return cf
+		}
 	}
-	return strings.ToUpper(strings.TrimSpace(r.Header.Get("CF-IPCountry")))
+	if cc := geoip.Country(ClientIP(r)); cc != "" {
+		return cc
+	}
+	return cf
 }
 
 // HTTPS reports whether the client's hop was TLS: this connection, or the
@@ -171,8 +189,10 @@ var spoofable = []string{
 
 // Scrub prepares the headers a site will see. From an untrusted hop the
 // edge headers are dropped; in every case CF-Connecting-IP and X-Real-IP
-// are rewritten to the address this package believes, so a site that
-// reads either gets the same answer the house acted on.
+// are rewritten to the address this package believes, and CF-IPCountry
+// to the country Country gives, so a site that reads any of them gets
+// the same answer the house acted on, with Cloudflare's proxy in front
+// or without it.
 func Scrub(in *http.Request, out http.Header) {
 	if !Trusted(in) {
 		for _, h := range spoofable {
@@ -182,6 +202,11 @@ func Scrub(in *http.Request, out http.Header) {
 	if ip := ClientIP(in); ip != nil {
 		out.Set("CF-Connecting-IP", ip.String())
 		out.Set("X-Real-IP", ip.String())
+	}
+	// Cloudflare's own spelling is left alone; only a country it did not
+	// give (no proxy in front, or its XX) is written.
+	if cc := Country(in); cc != "" && !strings.EqualFold(cc, strings.TrimSpace(out.Get("CF-IPCountry"))) {
+		out.Set("CF-IPCountry", cc)
 	}
 }
 

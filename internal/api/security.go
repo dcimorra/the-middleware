@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/http"
 
+	"github.com/dcimorra/the-middleware/internal/geoip"
 	"github.com/dcimorra/the-middleware/internal/security"
 )
 
@@ -12,6 +13,9 @@ import (
 type SecurityOptions struct {
 	Door    *security.Door
 	Country func(r *http.Request, ip net.IP) string
+	// Geo is the state of the house's own country table; nil answers
+	// with no table.
+	Geo func() geoip.Status
 }
 
 // RegisterSecurity adds the routes the panel's security screen reads.
@@ -23,6 +27,10 @@ func (s *Server) RegisterSecurity(o SecurityOptions) {
 		if o.Country != nil {
 			country = o.Country(r, nil)
 		}
+		geo := (*geoip.Updater)(nil).Status()
+		if o.Geo != nil {
+			geo = o.Geo()
+		}
 		return map[string]any{
 			"families":      security.Families(),
 			"robots":        security.Robots(),
@@ -31,6 +39,9 @@ func (s *Server) RegisterSecurity(o SecurityOptions) {
 			// The country of the request this is asked with: an allow list
 			// of countries locks everyone out if the edge sends none.
 			"your_country": country,
+			// Where a country comes from when Cloudflare does not say
+			// one: the panel shows which month and credits the source.
+			"geo": geo,
 		}, nil
 	})
 	s.Handle("GET", Prefix+"/sites/{domain}/security/blocks", "The last 50 requests the security door refused, newest first", func(w http.ResponseWriter, r *http.Request) (any, error) {

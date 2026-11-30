@@ -4,8 +4,12 @@
 // once, because it is switched on with a site falling over and "save, then
 // scroll down to press" is one step too many; the rules save with their
 // own button, through a PATCH that touches `security` only.
+//
+// These are sections, not a tab: the site's one protection tab
+// (site-access.js) lays them out between its own, each under a pill.
 
 import { seenCard } from "./site-seen.js";
+import { geoLine } from "./site-geo.js";
 import { h, clear, fmtTime, fmtAgo } from "../lib/dom.js";
 import { t, has } from "../lib/i18n.js";
 import { api, enc } from "../lib/api.js";
@@ -18,13 +22,12 @@ const lines = (arr) => (arr || []).join("\n");
 const parseLines = (s) => s.split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
 const DEADLINES = ["", "2h", "6h", "24h"];
 
-export function securityTab(domain) {
+export function securitySections(domain) {
   // Three boxes redrawn apart: switching under attack must not wipe rules
   // half typed in the card below it.
   const attackBox = h("div");
   const rulesBox = h("div");
   const blocksBox = h("div");
-  const el = h("div", { class: "cards" }, attackBox, rulesBox, blocksBox, seenCard(domain));
   let catalog = null;
   let deadlineLine = null;
   let counts = {};
@@ -185,6 +188,7 @@ export function securityTab(domain) {
       h("p", { class: "small" }, catalog.your_country
         ? t("security.countries.yours", { cc: catalog.your_country })
         : t("security.countries.none")),
+      geoLine(catalog.geo),
       h("h3", null, t("security.agents.title")),
       field(t("security.agents.deny"), agents, t("security.agents.hint")),
       h("h3", null, t("security.paths.title")),
@@ -257,5 +261,5 @@ export function securityTab(domain) {
   timer = setInterval(() => {
     if (deadlineLine) deadlineLine.el.textContent = t("security.attack.until", { at: fmtTime(deadlineLine.until), left: fmtAgo(deadlineLine.until, t) });
   }, 60000);
-  return { el, destroy() { clearInterval(timer); } };
+  return { attack: attackBox, rules: rulesBox, blocks: blocksBox, seen: seenCard(domain), destroy() { clearInterval(timer); } };
 }

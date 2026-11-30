@@ -1,6 +1,7 @@
-// Access & WAF for one site: forms over the manifest's access and waf
-// sections, saved with a PATCH that only touches those two keys so a
-// concurrent edit to run or deploy is never overwritten by this form.
+// Access, WAF and security for one site, in one tab with pills that jump
+// to each section: forms over the manifest's access and waf sections,
+// each saved with a PATCH that only touches its own key, and the security
+// door's sections (site-security.js).
 
 import { h, clear, copy } from "../lib/dom.js";
 import { icon } from "../lib/icons.js";
@@ -11,11 +12,156 @@ import { field, toggle, confirm } from "../components/dialog.js";
 import { notice } from "../components/page.js";
 import { toast, toastError } from "../components/toast.js";
 import { vpnSiteCard } from "./vpn.js";
+import { securitySections } from "./site-security.js";
+import { delegate } from "../lib/access.js";
 
 const lines = (arr) => (arr || []).join("\n");
 const parseLines = (s) => s.split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
 
-export function accessTab(domain) {
+// protectionSections is the order the tab reads in, and the pills. The
+// access rules come first because they are what a site is opened here
+// for most; under attack has a pill of its own so that, on the day it is
+// needed, it is one press away and not a scroll through three cards.
+// A delegated user sees the sections their access opens: the security
+// door, its blocks and the counts are the operator's.
+const SECTIONS = [
+  { key: "access", icon: "lock" },
+  { key: "zones", icon: "door" },
+  { key: "key", icon: "key" },
+  { key: "waf", icon: "sliders" },
+  { key: "attack", icon: "alert", operator: true },
+  { key: "rules", icon: "bot", operator: true },
+  { key: "blocks", icon: "ban", operator: true },
+  { key: "seen", icon: "eye", operator: true },
+  { key: "guests", icon: "folder" },
+  { key: "vpn", icon: "wifi" },
+];
+
+// accessTab is the site's one tab for who gets in: access (password,
+// addresses, countries, zones, key), the WAF's limits and the security
+// door (under attack, robots, browsers, countries, paths, what it
+// refused). They were three tabs ("Access and WAF", "Security") and a
+// rule by country lived in two of them; one page with pills to jump
+// between its sections says it is all one door.
+export function accessTab(domain, focus) {
+  const operator = !delegate();
+  const sec = operator ? securitySections(domain) : null;
+  const parts = {
+    access: null, zones: null, waf: null,
+    key: keyCard(domain), guests: guestsCard(domain), vpn: vpnSiteCard(domain),
+  };
+  const forms = accessForms(domain);
+  parts.access = forms.access;
+  parts.zones = forms.zones;
+  parts.waf = forms.waf;
+  if (sec) Object.assign(parts, { attack: sec.attack, rules: sec.rules, blocks: sec.blocks, seen: sec.seen });
+
+  const shown = SECTIONS.filter((x) => parts[x.key] && (operator || !x.operator));
+  const pills = h("nav", { class: "prot-pills", "aria-label": t("prot.sections") });
+  const anchors = {};
+  const wrapped = {};
+  for (const x of shown) {
+    const id = `prot-${x.key}`;
+    const pill = h("button", { type: "button", class: "prot-pill", "aria-controls": id }, icon(x.icon, { size: 15 }), h("span", null, t("prot.pill." + x.key)));
+    pill.addEventListener("click", () => go(x.key, true));
+    pills.append(pill);
+    anchors[x.key] = pill;
+    // The access card, its zones heading and the limits card sit inside
+    // their forms and are anchors as they are; the rest get a section.
+    if (["access", "zones", "waf"].includes(x.key)) {
+      parts[x.key].id = id;
+      parts[x.key].classList.add("prot-anchor");
+    } else {
+      wrapped[x.key] = h("section", { id, class: "prot-anchor" }, parts[x.key]);
+    }
+  }
+  // The page in reading order: who may come in (access, its zones, the
+  // key), how much (the limits), then the security door, then who shares
+  // the site's folder and the VPN.
+  const order = ["key", "attack", "rules", "blocks", "seen", "guests", "vpn"];
+  // The bar holds the background, the row inside it scrolls and fades:
+  // a fade on the bar itself let the cards show through at its edge.
+  const el = h("div", { class: "prot" }, h("div", { class: "prot-bar" }, pills),
+    h("div", { class: "cards" }, forms.accessForm, wrapped.key, forms.wafForm, ...order.slice(1).map((k) => wrapped[k]).filter(Boolean)));
+  const boxOf = (key) => document.getElementById(`prot-${key}`);
+
+  // The row fades at an edge with more pills past it, as the site's tabs
+  // above it do: cut flat, the last pill read as the last one.
+  const edges = () => {
+    const max = pills.scrollWidth - pills.clientWidth;
+    pills.classList.toggle("more-left", pills.scrollLeft > 2);
+    pills.classList.toggle("more-right", max - pills.scrollLeft > 2);
+  };
+  pills.addEventListener("scroll", edges, { passive: true });
+  if (typeof ResizeObserver === "function") new ResizeObserver(edges).observe(pills);
+
+  let current = "";
+  function mark(key) {
+    if (key === current) return;
+    current = key;
+    for (const [k, pill] of Object.entries(anchors)) {
+      const on = k === key;
+      pill.classList.toggle("on", on);
+      if (on) pill.setAttribute("aria-current", "true"); else pill.removeAttribute("aria-current");
+      // The live pill is kept in sight on a row narrower than the pills.
+      if (on && (pill.offsetLeft < pills.scrollLeft || pill.offsetLeft + pill.offsetWidth > pills.scrollLeft + pills.clientWidth)) {
+        pills.scrollTo({ left: pill.offsetLeft - 16, behavior: "smooth" });
+      }
+    }
+  }
+  // A press marks its pill at once and holds the mark while the page
+  // scrolls there: the spy would otherwise light every pill on the way.
+  let pressedUntil = 0;
+  function go(key, smooth) {
+    const target = boxOf(key);
+    if (!target) return;
+    mark(key);
+    pressedUntil = Date.now() + 900;
+    target.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
+  }
+  // Scroll spy: the section whose top last passed under the pills is the
+  // one being read. Measured on scroll rather than with an
+  // IntersectionObserver, because sections are of very different heights
+  // and "the most visible" lit the long rules card from far above it.
+  let raf = 0;
+  const spy = () => {
+    raf = 0;
+    if (Date.now() < pressedUntil) return;
+    const line = pills.getBoundingClientRect().bottom + 24;
+    let key = shown[0] && shown[0].key;
+    for (const x of shown) {
+      const box = boxOf(x.key);
+      if (box && box.getBoundingClientRect().top <= line) key = x.key;
+    }
+    // At the very bottom the last sections can never reach the line.
+    const se = document.scrollingElement || document.documentElement;
+    if (se && se.scrollTop + window.innerHeight >= se.scrollHeight - 2) key = shown[shown.length - 1].key;
+    mark(key);
+  };
+  const onScroll = () => { if (!raf) raf = requestAnimationFrame(spy); };
+  window.addEventListener("scroll", onScroll, { passive: true });
+  window.addEventListener("resize", onScroll, { passive: true });
+  requestAnimationFrame(() => {
+    if (focus && anchors[focus]) go(focus, false);
+    else spy();
+  });
+
+  return {
+    el,
+    destroy() {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      if (raf) cancelAnimationFrame(raf);
+      if (sec) sec.destroy();
+    },
+  };
+}
+
+// accessForms are the access rules and the WAF's limits, each a form of
+// its own with its own save, each a PATCH of its own key of the manifest
+// only: a concurrent edit to run or deploy is never overwritten, and
+// saving the limits does not send a password half typed above them.
+function accessForms(domain) {
   const s = store.site(domain);
   const m = s.manifest || {};
   const access = m.access || {};
@@ -31,6 +177,7 @@ export function accessTab(domain) {
   // with JSON only, protecting /admin alone was in practice impossible and
   // the operator protected all of the site or none of it.
   const zones = zonesEditor(access.routes || {});
+  const zonesHead = h("h3", null, t("access.zones"));
 
   const requests = h("input", { type: "number", min: "0", value: rate.requests ?? "" });
   const window_ = h("input", { type: "text", class: "mono", placeholder: "1m", value: rate.window || "" });
@@ -44,60 +191,81 @@ export function accessTab(domain) {
   off.input.addEventListener("change", paintOff);
   paintOff();
 
-  const save = h("button", { type: "submit", class: "btn primary" }, t("common.save"));
-  const err = h("div", { class: "error-box", hidden: true, role: "alert" });
-  const form = h("form", { novalidate: true },
-    h("div", { class: "card" },
-      h("h2", null, t("access.title")),
-      h("p", { class: "small muted" }, t("access.hint")),
-      field(t("access.password"), password, t("access.passwordHint")),
-      field(t("access.allow"), allow, t("access.allowHint")),
-      field(t("access.deny"), denyIPs, t("access.denyIPsHint")),
-      field(t("access.denyCountries"), deny, t("access.denyHint")),
-      h("h3", null, t("access.zones")),
-      h("p", { class: "small muted" }, t("access.zonesHint")),
-      zones.el,
-    ),
-    h("div", { class: "card" },
-      h("h2", null, t("access.wafTitle")),
-      off.el,
-      h("p", { class: "small muted" }, t("access.wafOffHint")),
-      h("div", { class: "form-row site-limits" },
-        field(t("access.rateRequests"), requests),
-        field(t("access.rateWindow"), window_),
-        field(t("access.rateBurst"), burst),
-        field(t("access.maxBody"), maxBody, t("access.maxBodyHint")),
-      ),
-      h("p", { class: "small muted" }, t("access.attackMoved")),
-      err,
-      h("div", { class: "form-actions" }, save),
+  const accessCard = h("div", { class: "card" },
+    h("h2", null, t("access.title")),
+    h("p", { class: "small muted" }, t("access.hint")),
+    field(t("access.password"), password, t("access.passwordHint")),
+    field(t("access.allow"), allow, t("access.allowHint")),
+    field(t("access.deny"), denyIPs, t("access.denyIPsHint")),
+    field(t("access.denyCountries"), deny, t("access.denyHint")),
+    zonesHead,
+    h("p", { class: "small muted" }, t("access.zonesHint")),
+    zones.el,
+  );
+  const accessErr = h("div", { class: "error-box", hidden: true, role: "alert" });
+  const accessSave = h("button", { type: "submit", class: "btn primary" }, t("common.save"));
+  accessCard.append(accessErr, h("div", { class: "form-actions" }, accessSave));
+  const accessForm = h("form", { novalidate: true }, accessCard);
+
+  const wafCard = h("div", { class: "card" },
+    h("h2", null, t("access.wafTitle")),
+    off.el,
+    h("p", { class: "small muted" }, t("access.wafOffHint")),
+    h("div", { class: "form-row site-limits" },
+      field(t("access.rateRequests"), requests),
+      field(t("access.rateWindow"), window_),
+      field(t("access.rateBurst"), burst),
+      field(t("access.maxBody"), maxBody, t("access.maxBodyHint")),
     ),
   );
+  const wafErr = h("div", { class: "error-box", hidden: true, role: "alert" });
+  const wafSave = h("button", { type: "submit", class: "btn primary" }, t("common.save"));
+  wafCard.append(wafErr, h("div", { class: "form-actions" }, wafSave));
+  const wafForm = h("form", { novalidate: true }, wafCard);
 
-  form.addEventListener("submit", async (e) => {
+  async function patch(body, btn, err, okMsg) {
+    btn.classList.add("busy");
+    try {
+      const updated = await api.patch(`/sites/${enc(domain)}/manifest`, body);
+      if (updated && updated.domain) store.putSite(updated);
+      toast(okMsg, "ok");
+    } catch (ex) {
+      err.textContent = ex.message;
+      err.hidden = false;
+    } finally { btn.classList.remove("busy"); }
+  }
+
+  accessForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    err.hidden = true;
+    accessErr.hidden = true;
     let routesObj;
     try {
       routesObj = zones.value();
     } catch (ex) {
-      err.textContent = ex.message;
-      err.hidden = false;
+      accessErr.textContent = ex.message;
+      accessErr.hidden = false;
       return;
     }
+    const cur = (store.site(domain).manifest || {}).access || {};
     const newAccess = {};
     if (password.value) newAccess.password = password.value;
     // Not on this form, so carried as it was: the PATCH replaces the
     // whole access section and would drop it.
-    if (access.message) newAccess.message = access.message;
+    if (cur.message) newAccess.message = cur.message;
     // The key has its own card; the form carries what the store holds,
     // which that card keeps current.
-    const key = ((store.site(domain).manifest || {}).access || {}).key;
-    if (key) newAccess.key = key;
+    if (cur.key) newAccess.key = cur.key;
     const al = parseLines(allow.value); if (al.length) newAccess.allow = al;
     const di = parseLines(denyIPs.value); if (di.length) newAccess.deny = di;
     const dc = parseLines(deny.value).map((x) => x.toUpperCase()); if (dc.length) newAccess.deny_countries = dc;
     if (routesObj && Object.keys(routesObj).length) newAccess.routes = routesObj;
+    await patch({ access: newAccess }, accessSave, accessErr, t("access.saved"));
+  });
+
+  wafForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    wafErr.hidden = true;
+    const curWaf = (store.site(domain).manifest || {}).waf || {};
     const newWaf = {};
     if (off.input.checked) newWaf.off = true;
     const r = {};
@@ -107,22 +275,12 @@ export function accessTab(domain) {
     if (Object.keys(r).length) newWaf.rate = r;
     if (maxBody.value) newWaf.max_body = maxBody.value.trim();
     // Saving must not switch off a manifest under attack through the old
-    // boolean; the Security tab's switch moves it to `attack`.
-    if (waf.under_attack && !m.attack) newWaf.under_attack = true;
-    save.classList.add("busy");
-    try {
-      const updated = await api.patch(`/sites/${enc(domain)}/manifest`, { access: newAccess, waf: newWaf });
-      if (updated && updated.domain) store.putSite(updated);
-      toast(t("access.saved"), "ok");
-    } catch (ex) {
-      err.textContent = ex.message;
-      err.hidden = false;
-    } finally { save.classList.remove("busy"); }
+    // boolean; the under-attack switch moves it to `attack`.
+    if (curWaf.under_attack && !(store.site(domain).manifest || {}).attack) newWaf.under_attack = true;
+    await patch({ waf: newWaf }, wafSave, wafErr, t("access.wafSaved"));
   });
 
-  // The VPN choice saves on its own: it writes another key of the
-  // manifest, and one form must not carry the other's half-typed values.
-  return { el: h("div", { class: "cards" }, keyCard(domain), guestsCard(domain), form, vpnSiteCard(domain)), destroy() {} };
+  return { accessForm, wafForm, access: accessCard, zones: zonesHead, waf: wafCard };
 }
 
 // keyCard hides the site behind a key in its address: without it once,

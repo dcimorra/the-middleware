@@ -681,7 +681,7 @@ through the manifest; these routes are what the panel reads beside them.
 
 | method | path | result |
 | --- | --- | --- |
-| GET | `/security/catalog` | → `{families: [{key, name, note}], robots: [{name, family}], browsers: [{key, name, note}], builtin_paths: [], your_country}` |
+| GET | `/security/catalog` | → `{families: [{key, name, note}], robots: [{name, family}], browsers: [{key, name, note}], builtin_paths: [], your_country, geo: {month, ranges, loaded, checked, error, credit, credit_url}}`; `geo` is the house's own country table, asked when Cloudflare sends no country |
 | GET | `/sites/{domain}/security/blocks` | → `[{at, ip, reason, what, path, agent, country}]`, the last 50 refusals, newest first (kept in memory). In the `read` scope, so a site's turn reads it (`middleware site security <domain> blocks`) |
 
 ## Agents

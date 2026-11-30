@@ -2355,6 +2355,37 @@ button.np-use-row:focus-visible { outline: 2px solid var(--accent); outline-offs
   -webkit-mask-image: linear-gradient(to right, transparent, #000 48px, #000 calc(100% - 48px), transparent);
   mask-image: linear-gradient(to right, transparent, #000 48px, #000 calc(100% - 48px), transparent);
 }
+/* Access & security: one long page, pills that jump to its sections. The
+   row stays under the bar while the page scrolls, so any section is one
+   press away from any other; it scrolls sideways when ten pills do not
+   fit, edge to edge on a phone like the settings' pills. */
+.prot-bar { position: sticky; top: var(--topbar); z-index: 5; margin: -8px 0 14px; padding: 8px 0; background: var(--bg); }
+.prot-pills { display: flex; gap: 6px; overflow-x: auto; overflow-y: hidden; overscroll-behavior: contain; scrollbar-width: none; }
+.prot-pills::-webkit-scrollbar { display: none; }
+.prot-pills.more-right { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent); }
+.prot-pills.more-left { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 48px), transparent); }
+.prot-pills.more-left.more-right { -webkit-mask-image: linear-gradient(to right, transparent, #000 48px, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(to right, transparent, #000 48px, #000 calc(100% - 48px), transparent); }
+.prot-pill { display: inline-flex; flex: none; align-items: center; gap: 7px; height: 32px; padding: 0 13px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text-2); font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background var(--dur), color var(--dur), border-color var(--dur); }
+.prot-pill .ico { width: 15px; height: 15px; color: var(--text-3); transition: color var(--dur); }
+.prot-pill:hover { border-color: var(--border-strong); color: var(--text); }
+.prot-pill:focus-visible { outline: none; box-shadow: var(--focus); }
+.prot-pill.on { border-color: var(--text); background: var(--text); color: var(--bg); }
+.prot-pill.on .ico { color: var(--bg); }
+/* A section scrolled to lands under the bar and the pills, not behind. */
+.prot-anchor { scroll-margin-top: calc(var(--topbar) + 64px); }
+.card h3.prot-anchor { scroll-margin-top: calc(var(--topbar) + 72px); }
+@media (max-width: 860px) {
+  .prot-bar { margin: -8px -16px 12px; padding: 8px 0; }
+  .prot-pills { padding: 0 16px; scroll-padding: 0 16px; }
+}
+/* Where a country comes from, beside the country rules. */
+.geo-line { display: flex; align-items: flex-start; gap: 10px; margin: 4px 0 14px; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); font-size: 13px; color: var(--text-2); }
+.geo-line > .ico { flex: none; margin-top: 2px; color: var(--accent); }
+.geo-line.warn { background: var(--warn-soft); }
+.geo-line.warn > .ico { color: var(--warn); }
+.geo-line p { margin: 0; max-width: 80ch; }
+.geo-line p + p { margin-top: 4px; }
+.geo-line a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .site-body .card + .card, .site-body .card + .notice, .site-body .notice + .card { margin-top: 16px; }
 .site-section > h2 { margin-bottom: 4px; }
 .site-section > p.small { margin-bottom: 14px; max-width: 80ch; }

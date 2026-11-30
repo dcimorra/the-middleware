@@ -262,7 +262,7 @@ func buildWire(a *app.App) app.Hook {
 		srv.RegisterInbound(api.InboundOptions{Hook: inboundHook, DNS: cloudflareDNS{set: set}, Publisher: w.publisher})
 	}
 	srv.RegisterWAF(api.WAFOptions{WAF: theWAF, Traffic: theTraffic, Attack: theAttack})
-	srv.RegisterSecurity(api.SecurityOptions{Door: theSecurity, Country: edgeCountry})
+	srv.RegisterSecurity(api.SecurityOptions{Door: theSecurity, Country: edgeCountry, Geo: theGeoIP.Status})
 	// Whichever of this and the inbound hook is built first makes it.
 	if a.Proxy.Unrouted == nil {
 		a.Proxy.Unrouted = proxy.NewUnrouted()
