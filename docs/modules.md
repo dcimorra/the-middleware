@@ -47,8 +47,12 @@ certificates on this machine.
 
 - **Needs**: nothing by itself; with the `cloudflare` module it creates the
   tunnel and its routes for you. Any other tunnel (an SSH `-R`, a tunnel from
-  another provider) works if it delivers to `127.0.0.1:46100` with the
-  `Host` header intact.
+  another provider: frp, Tailscale Funnel, a proxy on a machine with a
+  public address reached over WireGuard) works if it delivers to
+  `127.0.0.1:46100` with the `Host` header intact. Such a tunnel says who
+  the visitor is in `X-Forwarded-For` (and `X-Forwarded-Proto: https` when
+  it terminated TLS); `CF-Connecting-IP` from loopback is believed only
+  while Cloudflare is (Inbound → Proxies in front).
 - **Verify**: the loopback listener answers; with cloudflare, the token can
   create and list tunnels.
 - **Installs**: `cloudflared` under `modules/` when the cloudflare module is
@@ -74,10 +78,19 @@ serves get certificates; the panel domain included.
 Moving domains between doors happens from the Inbound screen or with
 `POST /api/v1/inbound/move`; the certificate is obtained before DNS is
 touched, so a domain is never moved to a door that cannot answer it. With
-the cloudflare module on, the certificate comes through dns-01 for the zones
-it manages, so a brand new name gets one before its DNS points here.
+a DNS module on (cloudflare, dns-rfc2136, dns-hetzner or dns-desec), the
+certificate comes through dns-01 for the zones it manages, so a brand new
+name gets one before its DNS points here. With none for its zone, the
+Inbound screen says the exact A record to make; the house looks the name up
+every five minutes and, once it answers this machine, gets its certificate
+and publishes it.
 The client address behind Cloudflare's proxy is believed from Cloudflare's
-own ranges (built in; `data/edge/cloudflare-ips.txt` replaces them).
+own ranges (built in; `data/edge/cloudflare-ips.txt` replaces them), while
+the "Believe Cloudflare's proxy" switch under Inbound → Proxies in front is
+on (it is by default). Any other proxy in front (a load balancer, another
+CDN, a proxy on another machine) is listed there by address or range, and
+only its `X-Forwarded-For` and `X-Forwarded-Proto` are read: Cloudflare's
+own headers are believed from Cloudflare alone (`settings.proxies`).
 
 ## cloudflare
 
@@ -94,6 +107,30 @@ DNS records and tunnel routes for the domains you serve.
   permission is probed by listing (zones, DNS records, tunnels). Writing is
   not probed (`skip`: "creating a record to test would leave one behind").
 - **Installs**: nothing by itself.
+
+## dns-rfc2136, dns-hetzner, dns-desec
+
+The DNS providers that are not Cloudflare. Each publishes the names of the
+zones it manages (an A record to the ports door, never a tunnel: only
+Cloudflare's DNS reaches a Cloudflare tunnel) and answers ACME dns-01 for
+them. Several may be on at once; a name goes to the provider of its zone,
+Cloudflare first.
+
+- **dns-rfc2136**: any server that takes dynamic updates signed with TSIG
+  (BIND, Knot, PowerDNS…). Needs the primary (`host[:port]`), the zones,
+  the key's name, algorithm (`hmac-sha256` by default) and secret (base64,
+  as `tsig-keygen` prints it). **Verify** asks each zone's SOA with
+  authority, then sends an update whose prerequisite cannot hold: a key the
+  server takes answers NXDOMAIN, so the key is proved and nothing changes.
+  Updates go over TCP and the answer's signature is checked.
+- **dns-hetzner**: Hetzner's DNS through the Cloud API, with a Read & Write
+  token of the project that holds the zones. Writes are actions, each waited
+  for.
+- **dns-desec**: deSEC (desec.io), with an account token. A TTL below the
+  domain's `minimum_ttl` is raised to it.
+- **Verify** (Hetzner, deSEC): the zones are listed and one record set is
+  read; writing is not tried (`skip`), so nothing is left behind.
+- **Installs**: nothing.
 
 ## github
 

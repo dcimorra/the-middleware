@@ -159,8 +159,12 @@ func who(in *http.Request, out http.Header) {
 	for _, h := range []string{"X-Forwarded-For", "X-Forwarded-Host", "X-Real-Ip", "Forwarded", "True-Client-Ip", "Cf-Connecting-Ipv6", "X-Client-Ip", "Cf-Ipcountry", "Cf-Visitor"} {
 		out.Del(h)
 	}
+	// X-Forwarded-For as well as CF-Connecting-IP: a replica that does
+	// not believe Cloudflare (edge.Configure) reads only the former, and
+	// would otherwise take every visitor for this node.
 	if ip := edge.ClientIP(in); ip != nil {
 		out.Set("CF-Connecting-IP", ip.String())
+		out.Set("X-Forwarded-For", ip.String())
 	} else {
 		out.Del("CF-Connecting-IP")
 	}

@@ -158,3 +158,58 @@ func TestWithoutCloudflareTheHouseFindsTheCountryItself(t *testing.T) {
 		t.Fatalf("an address no one knows got %q", c)
 	}
 }
+
+// configure puts a proxies setting in force for one test.
+func configure(t *testing.T, cloudflare bool, proxies ...string) []string {
+	t.Helper()
+	t.Cleanup(func() { Configure(true, nil) })
+	return Configure(cloudflare, proxies)
+}
+
+// A load balancer or another CDN in front of the house: its
+// X-Forwarded-For is believed, but Cloudflare's headers that it passes on
+// as the visitor wrote them are not, and never reach the site.
+func TestAnotherProxyIsBelievedInForwardedForAndNotInCloudflaresHeaders(t *testing.T) {
+	table(t, "198.51.100.0,198.51.100.255,JP\n")
+	if bad := configure(t, true, "192.0.2.0/24", "2001:db8:1::7", "nonsense"); len(bad) != 1 || bad[0] != "nonsense" {
+		t.Fatalf("bad entries: %v", bad)
+	}
+	r := from("192.0.2.10:1", map[string]string{"X-Forwarded-For": "198.51.100.4", "CF-Connecting-IP": "1.2.3.4", "CF-IPCountry": "ES", "CF-Region": "Madrid", "X-Forwarded-Proto": "https"})
+	if ip := ClientIP(r); ip.String() != "198.51.100.4" {
+		t.Fatalf("got %s, want X-Forwarded-For's", ip)
+	}
+	if c := Country(r); c != "JP" {
+		t.Fatalf("got %q: the forged CF-IPCountry was believed", c)
+	}
+	if !HTTPS(r) {
+		t.Fatal("the proxy's https was ignored")
+	}
+	if SpeaksCloudflare(r) {
+		t.Fatal("another proxy spoke for Cloudflare")
+	}
+	out := r.Header.Clone()
+	Scrub(r, out)
+	if out.Get("CF-Region") != "" || out.Get("CF-Connecting-IP") != "198.51.100.4" || out.Get("CF-IPCountry") != "JP" {
+		t.Fatalf("the site was told the visitor's own words: %v", out)
+	}
+	if !Trusted(from("[2001:db8:1::7]:1", nil)) || Trusted(from("[2001:db8:1::8]:1", nil)) {
+		t.Fatal("a bare address is not a range of one")
+	}
+}
+
+// With Cloudflare switched off, its ranges are clients like any other, and
+// a connector on loopback is read by X-Forwarded-For only.
+func TestWithCloudflareOffItsRangesAndHeadersAreNotBelieved(t *testing.T) {
+	configure(t, false)
+	cf := from("172.64.10.1:443", map[string]string{"CF-Connecting-IP": "198.51.100.4", "X-Forwarded-For": "198.51.100.4"})
+	if ip := ClientIP(cf); ip.String() != "172.64.10.1" || Trusted(cf) {
+		t.Fatalf("Cloudflare's range still believed: %s", ip)
+	}
+	lo := from("127.0.0.1:1", map[string]string{"CF-Connecting-IP": "1.2.3.4", "X-Forwarded-For": "198.51.100.9"})
+	if ip := ClientIP(lo); ip.String() != "198.51.100.9" {
+		t.Fatalf("got %s, want X-Forwarded-For's", ip)
+	}
+	if CloudflareBelieved() {
+		t.Fatal("the switch did not hold")
+	}
+}

@@ -107,7 +107,7 @@ func (s *Server) registerRelocateTarget() {
 			return nil, Errorf(http.StatusBadGateway, "%v", err)
 		}
 		if len(no) > 0 {
-			return nil, Errorf(http.StatusConflict, "this node cannot publish %s (no DNS provider for their zone here): its names would not follow; enable the cloudflare module here first", strings.Join(no, ", "))
+			return nil, Errorf(http.StatusConflict, "this node cannot publish %s (no DNS provider for their zone here): its names would not follow; enable a DNS module for their zone here first (cloudflare, dns-rfc2136, dns-hetzner or dns-desec)", strings.Join(no, ", "))
 		}
 		return OK, nil
 	})

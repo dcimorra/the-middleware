@@ -17,10 +17,11 @@ export function cacheTab(domain) {
   const stats = h("div");
   const rulesBox = h("div");
   const edgeBox = h("div");
+  const edgeCard = h("div", { class: "card" }, h("h2", null, t("cache.edge")), h("p", { class: "small muted" }, t("cache.edgeHint")), edgeBox);
   const el = h("div", { class: "cards" },
     h("div", { class: "card" }, h("h2", null, t("cache.title")), h("p", { class: "small muted" }, t("cache.hint")), stats),
     h("div", { class: "card" }, h("h2", null, t("cache.rules")), h("p", { class: "small muted" }, t("cache.rulesHint")), rulesBox),
-    h("div", { class: "card" }, h("h2", null, t("cache.edge")), h("p", { class: "small muted" }, t("cache.edgeHint")), edgeBox));
+    edgeCard);
 
   // The edge's cache rules belong to the zone, and a zone holds other
   // sites: each rule shows whom it reaches, and the other domains' are
@@ -64,7 +65,11 @@ export function cacheTab(domain) {
         others.length ? h("details", null, h("summary", { class: "small" }, t("cache.edgeOthers", { n: others.length })), h("div", { class: "stack-sm" }, ...others.map(row))) : null,
       ].filter(Boolean));
     } catch (e) {
-      clear(edgeBox).append(h("p", { class: "small muted" }, e.status === 404 || e.status === 409 ? t("cache.edgeNeedsModule") : e.message));
+      // Without Cloudflare there is no edge cache to manage: the card goes
+      // away rather than ask for a module the house does not need, since
+      // the house's own cache above is the one in front of the site.
+      if (e.status === 404 || e.status === 409) { edgeCard.hidden = true; return; }
+      clear(edgeBox).append(h("p", { class: "small muted" }, e.message));
     }
   }
 

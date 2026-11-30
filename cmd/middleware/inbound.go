@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -44,6 +45,7 @@ func buildInbound(a *app.App) app.Hook {
 	if n, used := edge.Load(filepath.Join(a.Root, "data", "edge", "cloudflare-ips.txt")); used {
 		a.Bus.Emit(events.Event{Type: "edge.ranges", Actor: "engine", Message: fmt.Sprintf("%d edge ranges from data/edge/cloudflare-ips.txt", n)})
 	}
+	applyProxies(a, a.CurrentSettings().Proxies)
 	certDir := filepath.Join(a.Root, "data", "certs")
 	solver := acme.NewHTTP01()
 	alpn := acme.NewTLSALPN01()
@@ -260,4 +262,14 @@ func inboundLocal(dir string, rest []string, httpAddr, dnsAddr string) error {
 		fmt.Print(inbound.ResolverHelp(st.Local.DNS, "middleware"))
 	}
 	return nil
+}
+
+// applyProxies tells the edge which hops in front of the house it
+// believes (settings.proxies), at start and on every settings save. A
+// range the file holds that does not parse (written by hand: the panel
+// refuses one) is left out and said, the rest apply.
+func applyProxies(a *app.App, p settings.Proxies) {
+	if bad := edge.Configure(p.Cloudflare(), p.Ranges); len(bad) > 0 {
+		a.Bus.Emit(events.Event{Type: "edge.ranges", Level: "warn", Actor: "engine", Message: "proxies: left out what is not an address or a range: " + strings.Join(bad, ", ")})
+	}
 }

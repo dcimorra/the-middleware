@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -64,6 +65,55 @@ type Settings struct {
 	// Browsers is the node's pool of browsers the sites take in turn
 	// (internal/browsers).
 	Browsers Browsers `json:"browsers"`
+	// Proxies are the hops in front of this node believed about who the
+	// visitor is (internal/edge).
+	Proxies Proxies `json:"proxies"`
+}
+
+// Proxies are the hops in front of the node whose word on the visitor is
+// believed: Cloudflare's ranges, unless switched off, and the operator's
+// own (a load balancer, another CDN, a proxy on another machine). Loopback
+// is always believed: a tunnel's connector is there.
+type Proxies struct {
+	// NoCloudflare stops believing Cloudflare's ranges. Off by default,
+	// that is Cloudflare believed: an installation behind the orange cloud
+	// that lost it on an upgrade would see every visitor as Cloudflare.
+	NoCloudflare bool `json:"no_cloudflare,omitempty"`
+	// Ranges are the operator's proxies: CIDR ranges or bare addresses.
+	Ranges []string `json:"ranges,omitempty"`
+}
+
+// Cloudflare says whether Cloudflare's ranges are believed.
+func (p Proxies) Cloudflare() bool { return !p.NoCloudflare }
+
+// Validate refuses a range that does not parse, and one so wide it would
+// believe the whole internet: a /0 in this list is every visitor writing
+// its own address.
+func (p Proxies) Validate() error {
+	for _, r := range p.Ranges {
+		r = strings.TrimSpace(r)
+		if r == "" {
+			continue
+		}
+		var bits, size int
+		if strings.Contains(r, "/") {
+			pr, err := netip.ParsePrefix(r)
+			if err != nil {
+				return fmt.Errorf("proxies.ranges: %q is not an address or a CIDR range", r)
+			}
+			bits, size = pr.Bits(), pr.Addr().BitLen()
+		} else {
+			a, err := netip.ParseAddr(r)
+			if err != nil {
+				return fmt.Errorf("proxies.ranges: %q is not an address or a CIDR range", r)
+			}
+			bits, size = a.BitLen(), a.BitLen()
+		}
+		if (size == 32 && bits < 8) || (size == 128 && bits < 16) {
+			return fmt.Errorf("proxies.ranges: %q is too wide: it would believe whole parts of the internet about who they are", r)
+		}
+	}
+	return nil
 }
 
 // Browsers is how many browsers this node keeps for its sites, and how

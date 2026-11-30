@@ -52,7 +52,8 @@ func (p *Previews) Wants(branch string) bool {
 var slugCut = regexp.MustCompile(`[^a-z0-9]+`)
 
 // PreviewName is the name of branch's preview of domain: one label, so a
-// wildcard certificate of the domain (Cloudflare's own) covers it.
+// wildcard certificate of the domain covers it (Cloudflare's own behind
+// its proxy, or one of the house's through a DNS module's dns-01).
 func PreviewName(domain, branch string) string {
 	slug := strings.Trim(slugCut.ReplaceAllString(strings.ToLower(branch), "-"), "-")
 	if len(slug) > 40 {

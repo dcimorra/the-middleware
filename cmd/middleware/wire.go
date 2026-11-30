@@ -250,7 +250,7 @@ func buildWire(a *app.App) app.Hook {
 		go specsOnCreate(a, set, initSpecs)
 	}
 	if acmeIssuer != nil {
-		acmeIssuer.SetDNS01(dns01For(cloudflareDNS{set: set}))
+		acmeIssuer.SetDNS01(houseDNS01(houseDNS{set: set}))
 	}
 	if inboundHook != nil {
 		w.publisher = buildPublisher(a, set)
@@ -259,7 +259,7 @@ func buildWire(a *app.App) app.Hook {
 		wirePreviews(a, set.GitHub, srv.Sites(), w.publisher)
 	}
 	if inboundHook != nil {
-		srv.RegisterInbound(api.InboundOptions{Hook: inboundHook, DNS: cloudflareDNS{set: set}, Publisher: w.publisher})
+		srv.RegisterInbound(api.InboundOptions{Hook: inboundHook, DNS: houseDNS{set: set}, Publisher: w.publisher})
 	}
 	srv.RegisterWAF(api.WAFOptions{WAF: theWAF, Traffic: theTraffic, Attack: theAttack})
 	srv.RegisterSecurity(api.SecurityOptions{Door: theSecurity, Country: edgeCountry, Geo: theGeoIP.Status})
@@ -367,6 +367,7 @@ func buildWire(a *app.App) app.Hook {
 	w.browsers = wireBrowsers(a, srv)
 	pages.SetHouseTheme(a.Settings.VisitorTheme)
 	srv.OnSettingsSaved(func(st settings.Settings) { pages.SetHouseTheme(st.VisitorTheme) })
+	srv.OnSettingsSaved(func(st settings.Settings) { applyProxies(a, st.Proxies) })
 	srv.RegisterAgents(api.AgentsOptions{Registry: providers(), Chat: chatManager, Usage: func(ctx context.Context, refresh bool, provider string) any {
 		mods := []*agents.Module{agentClaude, agentAgy}
 		for _, v := range agentVendors {
@@ -923,14 +924,14 @@ func buildUpdater(a *app.App, busy func() bool) *update.Updater {
 	})
 }
 
-// buildPublisher is the one place names are published. Its DNS is the
-// cloudflare module while it is enabled, and nothing otherwise: names are
-// then recorded as manual, with the reason, rather than silently skipped.
+// buildPublisher is the one place names are published. Its DNS is every
+// DNS module that is on (houseDNS), and nothing otherwise: names are then
+// recorded as manual, with the reason, rather than silently skipped.
 func buildPublisher(a *app.App, set *moduleSet) *publish.Publisher {
 	if inboundHook == nil {
 		return nil
 	}
-	dns := cloudflareDNS{set: set}
+	dns := houseDNS{set: set}
 	p, err := publish.New(publish.Options{
 		Root:  a.Root,
 		Bus:   a.Bus,

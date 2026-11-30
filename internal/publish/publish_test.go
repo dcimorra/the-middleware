@@ -206,7 +206,7 @@ func TestANameOutsideTheZonesOrWithoutAProviderIsLeftToAPerson(t *testing.T) {
 	f := newFixture(t)
 	f.setHosts(map[string]string{"c.other.org": "c.other.org"})
 	f.p.Publish(context.Background(), "c.other.org", "")
-	if r := f.p.Records()["c.other.org"]; r.State != StateManual || !strings.Contains(r.Error, "by hand") {
+	if r := f.p.Records()["c.other.org"]; r.State != StateManual || !strings.Contains(r.Error, "tunnel door needs Cloudflare") {
 		t.Fatalf("%+v", r)
 	}
 	g := newFixture(t)
@@ -214,6 +214,46 @@ func TestANameOutsideTheZonesOrWithoutAProviderIsLeftToAPerson(t *testing.T) {
 	g.p.Publish(context.Background(), "b.example.com", "")
 	if r := g.p.Records()["b.example.com"]; r.State != StateManual {
 		t.Fatalf("%+v", r)
+	}
+}
+
+// Without a provider for its zone, a name on the ports door is told the
+// exact record to make, looked up again every few minutes, and published
+// (certificate included) once it answers this machine, with nothing to
+// press.
+func TestANamePointedByHandIsPublishedOnceItAnswersHere(t *testing.T) {
+	f := newFixture(t)
+	f.p.opts.DNS = func() DNS { return nil }
+	var mu sync.Mutex
+	answer := []string{"198.51.100.99"}
+	f.p.opts.Resolve = func(context.Context, string) ([]string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return answer, nil
+	}
+	ctx := context.Background()
+	f.p.Publish(ctx, "b.example.com", inbound.Ports)
+	r := f.p.Records()["b.example.com"]
+	if r.State != StateManual || !strings.Contains(r.Error, "create an A record b.example.com → 203.0.113.10") {
+		t.Fatalf("not told what to make: %+v", r)
+	}
+	if strings.Contains(f.dns.log(), "door b.example.com") {
+		t.Fatalf("a certificate was asked for a name that does not point here: %s", f.dns.log())
+	}
+	mu.Lock()
+	answer = []string{"203.0.113.10"}
+	mu.Unlock()
+	f.p.Reconcile(ctx)
+	if f.p.Records()["b.example.com"].State != StateManual {
+		t.Fatal("looked up again before its time")
+	}
+	f.now = f.now.Add(ManualRecheck)
+	f.p.Reconcile(ctx)
+	if r := f.p.Records()["b.example.com"]; r.State != StatePublished || r.IP != "203.0.113.10" {
+		t.Fatalf("not published once it pointed here: %+v", r)
+	}
+	if !strings.Contains(f.dns.log(), "door b.example.com ports") {
+		t.Fatalf("no certificate for the name: %s", f.dns.log())
 	}
 }
 

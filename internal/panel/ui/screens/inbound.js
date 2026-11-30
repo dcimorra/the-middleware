@@ -20,6 +20,7 @@ import { open, confirm, toggle, field } from "../components/dialog.js";
 import { toast, toastError } from "../components/toast.js";
 import { vpnCard } from "./vpn.js";
 import { unroutedCard } from "./unrouted.js";
+import { proxiesCard } from "./inbound-proxies.js";
 
 const DOOR_ICON = { tunnel: "link", ports: "globe", local: "terminal" };
 
@@ -52,7 +53,7 @@ export function inboundScreen() {
   let migTimer = null;
   // Its own card, loaded once: the doors re-render on every inbound event
   // and a device being named must not be wiped by one.
-  p.body.append(migration, body, vpnCard(), unroutedCard());
+  p.body.append(migration, body, vpnCard(), proxiesCard(), unroutedCard());
   const subs = [];
   let selected = new Set();
   // The cards are drawn again on every inbound event: a fold the operator

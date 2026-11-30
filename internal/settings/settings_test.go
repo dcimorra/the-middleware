@@ -182,3 +182,21 @@ func TestTheOperatorsRulesAreTextOfABoundedSize(t *testing.T) {
 		t.Error("bytes that are not text are accepted")
 	}
 }
+
+// A proxy list is held to addresses and ranges, and one that would
+// believe a whole slice of the internet is refused: every visitor in it
+// could write its own address.
+func TestProxiesTakeAddressesAndRangesButNotTheWholeInternet(t *testing.T) {
+	ok := Proxies{Ranges: []string{"192.0.2.0/24", "2001:db8::/32", "198.51.100.7", " ", "::1"}}
+	if err := ok.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []string{"0.0.0.0/0", "10.0.0.0/7", "::/0", "2000::/3", "proxy.example.com", "1.2.3.4/33"} {
+		if err := (Proxies{Ranges: []string{r}}).Validate(); err == nil {
+			t.Errorf("%q was taken", r)
+		}
+	}
+	if !(Proxies{}).Cloudflare() || (Proxies{NoCloudflare: true}).Cloudflare() {
+		t.Fatal("Cloudflare must be believed unless switched off")
+	}
+}

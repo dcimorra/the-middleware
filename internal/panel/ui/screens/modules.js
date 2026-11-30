@@ -111,8 +111,8 @@ export function modulesScreen() {
   }
 
   const GROUPS = ["connect", "deploy", "agents", "work", "other"];
-  const GROUP_OF = { cloudflare: "connect", vpn: "connect", github: "deploy", openspec: "work", "agent-claude": "agents", "agent-agy": "agents", "agent-opencode": "agents", "agent-openai": "agents", "agent-deepseek": "agents", "agent-zai": "agents", "agent-kimi": "agents", "agent-qwen": "agents", "agent-mistral": "agents", "agent-xai": "agents" };
-  const ICON_OF = { cloudflare: "globe", vpn: "lock", github: "branch", openspec: "file", "agent-claude": "sparkles", "agent-agy": "sparkles", "agent-opencode": "sparkles", "agent-openai": "sparkles", "agent-deepseek": "sparkles", "agent-zai": "sparkles", "agent-kimi": "sparkles", "agent-qwen": "sparkles", "agent-mistral": "sparkles", "agent-xai": "sparkles" };
+  const GROUP_OF = { cloudflare: "connect", "dns-rfc2136": "connect", "dns-hetzner": "connect", "dns-desec": "connect", vpn: "connect", github: "deploy", openspec: "work", "agent-claude": "agents", "agent-agy": "agents", "agent-opencode": "agents", "agent-openai": "agents", "agent-deepseek": "agents", "agent-zai": "agents", "agent-kimi": "agents", "agent-qwen": "agents", "agent-mistral": "agents", "agent-xai": "agents" };
+  const ICON_OF = { cloudflare: "globe", "dns-rfc2136": "globe", "dns-hetzner": "globe", "dns-desec": "globe", vpn: "lock", github: "branch", openspec: "file", "agent-claude": "sparkles", "agent-agy": "sparkles", "agent-opencode": "sparkles", "agent-openai": "sparkles", "agent-deepseek": "sparkles", "agent-zai": "sparkles", "agent-kimi": "sparkles", "agent-qwen": "sparkles", "agent-mistral": "sparkles", "agent-xai": "sparkles" };
   // The panel's own words for a module when it has them; the module's
   // (in English, from the server) otherwise.
   const said = (key, fallback) => { const s = t(key); return s === key ? fallback : s; };
