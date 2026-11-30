@@ -28,6 +28,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -91,6 +92,9 @@ type Options struct {
 	// public record would point the world at a door that answers it 404,
 	// and tell it the name exists.
 	VPNOnly func(site string) bool
+	// Resolve looks a name up (net.DefaultResolver.LookupHost when nil):
+	// a name pointed by hand is published once it answers this machine.
+	Resolve func(ctx context.Context, name string) ([]string, error)
 	// Settle is how long Publish waits for the engine to see a site that
 	// answers no name yet (10s when zero).
 	Settle time.Duration
@@ -557,7 +561,10 @@ func (p *Publisher) reconcileSiteLocked(ctx context.Context, site string) []inbo
 		if (!published || !current[h]) && r.State != StateRetiring {
 			r.State, r.Next = StateRetiring, time.Time{}
 		}
-		if r.State == StatePublished || r.State == StateManual || r.State == StateConflict || now.Before(r.Next) {
+		// A name left to the operator is looked at again when it set a
+		// time for it (byHand on the ports door), and otherwise waits for
+		// Retry.
+		if r.State == StatePublished || (r.State == StateManual && r.Next.IsZero()) || r.State == StateConflict || now.Before(r.Next) {
 			continue
 		}
 		todo = append(todo, h)
@@ -600,14 +607,14 @@ func (p *Publisher) reconcileSiteLocked(ctx context.Context, site string) []inbo
 func (p *Publisher) publish(ctx context.Context, name string, r *Record) inbound.Line {
 	dns := p.dns()
 	if dns == nil {
-		return p.manual(name, r, "no DNS provider is enabled: point "+name+" at this house by hand, or enable the cloudflare module")
+		return p.byHand(ctx, name, r, "no DNS provider is on (Cloudflare, RFC 2136, Hetzner or deSEC)")
 	}
 	covered, err := dns.Covers(ctx, name)
 	if err != nil {
 		return p.failed(name, r, err)
 	}
 	if !covered {
-		return p.manual(name, r, name+" is in a zone the DNS provider does not manage: point it at this house by hand")
+		return p.byHand(ctx, name, r, "no DNS provider that is on manages its zone")
 	}
 	ip := ""
 	if r.Door == inbound.Ports {
@@ -702,6 +709,57 @@ func (p *Publisher) Takeover(ctx context.Context, names []string) []inbound.Line
 		lines = append(lines, p.reconcileSiteLocked(ctx, s)...)
 	}
 	return lines
+}
+
+// ManualRecheck is how often a name left to the operator is looked up to
+// see whether it points here yet.
+const ManualRecheck = 5 * time.Minute
+
+// byHand is a name no provider can point here. On the ports door the
+// operator is told the exact record to make, and the name is looked up
+// every few minutes: once it answers this machine's address, its
+// certificate is obtained and it is published, with nothing more to
+// press. It used to stop at "point it by hand", and then nothing checked
+// whether anyone had; the certificate waited for a Retry.
+//
+// The tunnel door cannot be pointed by hand: only Cloudflare's DNS reaches
+// a Cloudflare tunnel.
+func (p *Publisher) byHand(ctx context.Context, name string, r *Record, why string) inbound.Line {
+	if r.Door != inbound.Ports {
+		return p.manual(name, r, why+": the tunnel door needs Cloudflare's DNS for "+name+"; move it to the ports door, or enable the cloudflare module for its zone")
+	}
+	ip, err := p.publicIP(ctx)
+	if err != nil || ip == "" {
+		line := p.manual(name, r, why+": point "+name+" at this machine's public address by hand (it could not be detected: set it under Inbound → Publishing)")
+		r.Next = p.opts.Now().Add(ManualRecheck)
+		return line
+	}
+	if p.resolvesTo(ctx, name, ip) {
+		for _, l := range p.opts.Doors.Move(ctx, []string{name}, r.Door) {
+			if l.Status == "fail" {
+				return p.failed(name, r, errors.New(strings.TrimPrefix(l.Text, name+": ")))
+			}
+		}
+		r.State, r.Error, r.Attempts, r.Next, r.At, r.IP = StatePublished, "", 0, time.Time{}, p.opts.Now(), ip
+		r.Found, r.Takeover = "", false
+		p.emit("publish.published", name, "", "pointed here by hand; on the ports door", map[string]any{"site": r.Site, "by_hand": true})
+		return inbound.Line{Status: "ok", Text: name + ": points here (by hand); published on the ports door"}
+	}
+	line := p.manual(name, r, why+": create an A record "+name+" → "+ip+" where its zone is kept; the house looks it up every few minutes and takes it from there")
+	r.Next = p.opts.Now().Add(ManualRecheck)
+	return line
+}
+
+// resolvesTo says whether name's A records include ip.
+func (p *Publisher) resolvesTo(ctx context.Context, name, ip string) bool {
+	look := p.opts.Resolve
+	if look == nil {
+		look = net.DefaultResolver.LookupHost
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	addrs, err := look(ctx, name)
+	return err == nil && slices.Contains(addrs, ip)
 }
 
 func (p *Publisher) manual(name string, r *Record, why string) inbound.Line {
