@@ -357,7 +357,10 @@ entering another site.
 **Inbound.** The tunnel door exposes no port; the ports door exposes 80/443
 with certificates obtained for the domains this installation serves and no
 other. Headers from the edge (`X-Forwarded-For`, `CF-Connecting-IP`) are
-trusted only from the door they belong to.
+trusted only from the door they belong to: `CF-*` from Cloudflare's ranges
+and the tunnel's loopback while Cloudflare is believed, `X-Forwarded-For`
+from those and the operator's own proxies (`settings.proxies`). From
+anyone else they are removed before a site sees the request.
 
 ## Bans (fail2ban)
 

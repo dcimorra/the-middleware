@@ -77,7 +77,12 @@ touched, so a domain is never moved to a door that cannot answer it. With
 the cloudflare module on, the certificate comes through dns-01 for the zones
 it manages, so a brand new name gets one before its DNS points here.
 The client address behind Cloudflare's proxy is believed from Cloudflare's
-own ranges (built in; `data/edge/cloudflare-ips.txt` replaces them).
+own ranges (built in; `data/edge/cloudflare-ips.txt` replaces them), while
+the "Believe Cloudflare's proxy" switch under Inbound → Proxies in front is
+on (it is by default). Any other proxy in front (a load balancer, another
+CDN, a proxy on another machine) is listed there by address or range, and
+only its `X-Forwarded-For` and `X-Forwarded-Proto` are read: Cloudflare's
+own headers are believed from Cloudflare alone (`settings.proxies`).
 
 ## cloudflare
 
