@@ -367,6 +367,7 @@ func buildWire(a *app.App) app.Hook {
 	w.browsers = wireBrowsers(a, srv)
 	pages.SetHouseTheme(a.Settings.VisitorTheme)
 	srv.OnSettingsSaved(func(st settings.Settings) { pages.SetHouseTheme(st.VisitorTheme) })
+	srv.OnSettingsSaved(func(st settings.Settings) { applyProxies(a, st.Proxies) })
 	srv.RegisterAgents(api.AgentsOptions{Registry: providers(), Chat: chatManager, Usage: func(ctx context.Context, refresh bool, provider string) any {
 		mods := []*agents.Module{agentClaude, agentAgy}
 		for _, v := range agentVendors {

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,6 +20,7 @@ import (
 	"github.com/dcimorra/the-middleware/internal/api"
 	"github.com/dcimorra/the-middleware/internal/app"
 	"github.com/dcimorra/the-middleware/internal/auth"
+	"github.com/dcimorra/the-middleware/internal/edge"
 	"github.com/dcimorra/the-middleware/internal/manifest"
 	"github.com/dcimorra/the-middleware/internal/panel"
 	"github.com/dcimorra/the-middleware/internal/settings"
@@ -226,6 +228,48 @@ func TestServeAnswersEverySectionOfTheAPI(t *testing.T) {
 		if moved != (proto == "http") {
 			t.Fatalf("force_https over %s: %d %q", proto, up.StatusCode, up.Header.Get("Location"))
 		}
+	}
+
+	// The proxies in front are the operator's to say, from the panel, and
+	// take effect on the save: Cloudflare switched off and a load
+	// balancer believed instead, with no restart.
+	t.Cleanup(func() { edge.Configure(true, nil) })
+	{
+		_, cur := get("/settings")
+		var st map[string]any
+		if err := json.Unmarshal([]byte(cur), &st); err != nil {
+			t.Fatal(err)
+		}
+		st["proxies"] = map[string]any{"no_cloudflare": true, "ranges": []string{"192.0.2.0/24"}}
+		// The file's listen is port 0, which a save refuses; a free one
+		// stands in, read only at the next start.
+		free, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		st["listen"] = free.Addr().String()
+		free.Close()
+		b, _ := json.Marshal(st)
+		req, _ := http.NewRequest(http.MethodPut, "http://unix"+api.Prefix+"/settings", strings.NewReader(string(b)))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != 200 {
+			t.Fatalf("PUT /settings with proxies: %d %s", resp.StatusCode, out)
+		}
+		lb := httptest.NewRequest("GET", "http://x/", nil)
+		lb.RemoteAddr = "192.0.2.9:1"
+		lb.Header.Set("X-Forwarded-For", "198.51.100.4")
+		if edge.CloudflareBelieved() || edge.ClientIP(lb).String() != "198.51.100.4" {
+			t.Fatalf("the saved proxies are not in force: cloudflare %v, client %s", edge.CloudflareBelieved(), edge.ClientIP(lb))
+		}
+		// What follows sends the tunnel's headers from loopback as
+		// cloudflared does.
+		edge.Configure(true, nil)
 	}
 
 	// The network use of a site is counted on the way through the whole

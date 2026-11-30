@@ -2697,5 +2697,11 @@
   "keep.stoppedTitle": "El guardián paró este sitio.",
   "keep.stoppedBody": "El {when}, por: {reason}. Los visitantes ven la página de sitio parado hasta que lo arranques.",
   "keep.seeIncident": "Ver el incidente",
-  "status.stoppedByGuard": "parado por el guardián"
+  "status.stoppedByGuard": "parado por el guardián",
+  "proxies.title": "Proxies delante",
+  "proxies.hint": "A quién se cree sobre la dirección del visitante. Una petición de cualquier otro sitio se juzga por la dirección que abrió la conexión, digan lo que digan sus cabeceras.",
+  "proxies.cloudflare": "Creer al proxy de Cloudflare",
+  "proxies.cloudflareHint": "Se creen sus direcciones en CF-Connecting-IP y CF-IPCountry. Apágalo si este nodo no está detrás del proxy de Cloudflare (nube naranja) ni de su túnel.",
+  "proxies.ranges": "Otros proxies",
+  "proxies.rangesHint": "Direcciones o rangos CIDR de un balanceador, otra CDN o un proxy en otra máquina, uno por línea. Solo se leen su X-Forwarded-For y X-Forwarded-Proto."
 }

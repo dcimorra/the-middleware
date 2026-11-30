@@ -1,6 +1,7 @@
 // Package edge decides which hop in front of the house is believed about the
 // client: who it is (CF-Connecting-IP, X-Forwarded-For), where it is
-// (CF-IPCountry, else the house's own table, internal/geoip) and how it came (X-Forwarded-Proto). There is one answer
+// (CF-IPCountry, else the house's own table, internal/geoip) and how it
+// came (X-Forwarded-Proto). There is one answer
 // for the whole house, here, because three copies of it (the WAF, the
 // login brake, the proxy) said three different things in V2's first draft:
 // the WAF believed loopback only, the login believed anyone, and the proxy
@@ -33,11 +34,73 @@ var cloudflareRanges = []string{
 	"2405:8100::/32", "2a06:98c0::/29", "2c0f:f248::/32",
 }
 
-// ranges is read by every request and written once at start, hence an
-// atomic pointer and no lock.
-var ranges atomic.Pointer[[]netip.Prefix]
+// ranges are Cloudflare's, extra the operator's own proxies (a load
+// balancer, another CDN, a proxy on another machine) and cloudflareOn
+// whether Cloudflare is believed at all. They are read by every request
+// and written rarely (at start, on a settings save), hence atomics and no
+// lock.
+//
+// Cloudflare used to be the only hop in front of the house that could be
+// believed, and the file that changed the list replaced Cloudflare's: an
+// installation behind anything else knew no visitor's address. Now
+// Cloudflare is one preset among the operator's ranges, on by default
+// because switching it off for an installation behind the orange cloud
+// would make every visitor one of Cloudflare's addresses.
+var (
+	ranges       atomic.Pointer[[]netip.Prefix]
+	extra        atomic.Pointer[[]netip.Prefix]
+	cloudflareOn atomic.Bool
+)
 
-func init() { ranges.Store(ptr(parseRanges(cloudflareRanges))) }
+func init() {
+	ranges.Store(ptr(parseRanges(cloudflareRanges)))
+	extra.Store(ptr([]netip.Prefix{}))
+	cloudflareOn.Store(true)
+}
+
+// Configure sets whether Cloudflare's ranges are believed and which other
+// hops are. A range that does not parse is returned and left out, the
+// rest apply: one typo must not undo the others. A bare address is a
+// range of one.
+func Configure(cloudflare bool, proxies []string) (bad []string) {
+	list := make([]netip.Prefix, 0, len(proxies))
+	for _, l := range proxies {
+		l = strings.TrimSpace(l)
+		if l == "" || strings.HasPrefix(l, "#") {
+			continue
+		}
+		p, err := ParseRange(l)
+		if err != nil {
+			bad = append(bad, l)
+			continue
+		}
+		list = append(list, p)
+	}
+	extra.Store(&list)
+	cloudflareOn.Store(cloudflare)
+	return bad
+}
+
+// ParseRange reads "203.0.113.0/24", "2001:db8::/32" or a bare address.
+func ParseRange(s string) (netip.Prefix, error) {
+	s = strings.TrimSpace(s)
+	if !strings.Contains(s, "/") {
+		a, err := netip.ParseAddr(s)
+		if err != nil {
+			return netip.Prefix{}, err
+		}
+		a = a.Unmap()
+		return netip.PrefixFrom(a, a.BitLen()), nil
+	}
+	p, err := netip.ParsePrefix(s)
+	if err != nil {
+		return netip.Prefix{}, err
+	}
+	return p.Masked(), nil
+}
+
+// CloudflareBelieved says whether Cloudflare's ranges are believed now.
+func CloudflareBelieved() bool { return cloudflareOn.Load() }
 
 func ptr[T any](v T) *T { return &v }
 
@@ -72,8 +135,9 @@ func Load(path string) (n int, used bool) {
 	return len(list), true
 }
 
-// fromEdge reports whether ip is loopback (the tunnel, and this machine)
-// or one of the edge's ranges (the orange cloud in front of 443).
+// fromEdge reports whether ip is loopback (a tunnel's connector, and this
+// machine), one of Cloudflare's ranges while it is believed (the orange
+// cloud in front of 443) or one of the operator's own proxies.
 //
 // Loopback is believed because the tunnel's connector is there, and its
 // header is the only word on who the visitor is: not believing it would
@@ -95,13 +159,41 @@ func fromEdge(ip net.IP) bool {
 		return false
 	}
 	a = a.Unmap()
-	for _, p := range *ranges.Load() {
+	return inCloudflare(a) || in(*extra.Load(), a)
+}
+
+func inCloudflare(a netip.Addr) bool { return cloudflareOn.Load() && in(*ranges.Load(), a) }
+
+func in(list []netip.Prefix, a netip.Addr) bool {
+	for _, p := range list {
 		if p.Contains(a) {
 			return true
 		}
 	}
 	return false
 }
+
+// speaksCloudflare says whether the hop may be believed in Cloudflare's
+// own headers (CF-Connecting-IP, CF-IPCountry, CF-Region): Cloudflare's
+// ranges, and loopback, where cloudflared and another node of the network
+// hand requests over, both while Cloudflare is believed. Another proxy
+// passes those headers through as the client wrote them, so from one of
+// the operator's own ranges only X-Forwarded-For is read: a visitor that
+// wrote "CF-Connecting-IP: 1.2.3.4" through a load balancer would
+// otherwise be whoever it liked.
+func speaksCloudflare(ip net.IP) bool {
+	if ip == nil || !cloudflareOn.Load() {
+		return false
+	}
+	if ip.IsLoopback() {
+		return true
+	}
+	a, ok := netip.AddrFromSlice(ip)
+	return ok && inCloudflare(a.Unmap())
+}
+
+// SpeaksCloudflare is speaksCloudflare for a request's hop.
+func SpeaksCloudflare(r *http.Request) bool { return speaksCloudflare(Remote(r)) }
 
 // Remote is the address of the hop that opened the connection.
 func Remote(r *http.Request) net.IP {
@@ -113,22 +205,23 @@ func Remote(r *http.Request) net.IP {
 }
 
 // Trusted reports whether the hop that opened the connection may speak for
-// the client: loopback (the tunnel's connector, a proxy on this machine)
-// or the edge's own ranges. A client reaching the 80/443 door directly is
+// the client: loopback (the tunnel's connector, a proxy on this machine),
+// Cloudflare's ranges while believed, or the operator's own proxies. A client reaching the 80/443 door directly is
 // neither, so whatever it writes in those headers is ignored and removed.
 func Trusted(r *http.Request) bool { return fromEdge(Remote(r)) }
 
 // ClientIP is the address a request really came from. From a trusted hop
-// the edge's header is believed: CF-Connecting-IP first, then the last
-// non-loopback hop of X-Forwarded-For, which is the one the trusted proxy
-// itself appended. From anywhere else the headers are ignored, because a
-// client can write them.
+// the edge's header is believed: CF-Connecting-IP first when the hop
+// speaks for Cloudflare, then the last hop of X-Forwarded-For that is not
+// itself a trusted proxy, which is the one the nearest trusted proxy
+// appended. From anywhere else the headers are ignored, because a client
+// can write them.
 func ClientIP(r *http.Request) net.IP {
 	remote := Remote(r)
 	if !fromEdge(remote) {
 		return remote
 	}
-	if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
+	if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" && speaksCloudflare(remote) {
 		if ip := net.ParseIP(cf); ip != nil {
 			return ip
 		}
@@ -157,7 +250,7 @@ func ClientIP(r *http.Request) net.IP {
 // when the table does not know either; "T1" (Tor) is Cloudflare's only.
 func Country(r *http.Request) string {
 	cf := ""
-	if Trusted(r) {
+	if SpeaksCloudflare(r) {
 		cf = strings.ToUpper(strings.TrimSpace(r.Header.Get("CF-IPCountry")))
 		if cf != "" && cf != "XX" {
 			return cf
@@ -181,10 +274,17 @@ func HTTPS(r *http.Request) bool {
 // spoofable are the headers a site may read as "who is the client". From
 // an untrusted hop they are the client's own words and are removed before
 // the request reaches a site; X-Forwarded-For is rebuilt by the proxy.
-var spoofable = []string{
-	"CF-Connecting-IP", "CF-Connecting-IPv6", "CF-IPCountry", "CF-Ray", "CF-Visitor",
-	"CF-Worker", "True-Client-IP", "X-Real-IP", "X-Forwarded-For", "X-Forwarded-Host",
+var spoofable = append(append([]string{}, cloudflareHeaders...),
+	"True-Client-IP", "X-Real-IP", "X-Forwarded-For", "X-Forwarded-Host",
 	"X-Forwarded-Proto", "X-Client-IP", "Forwarded",
+)
+
+// cloudflareHeaders are Cloudflare's own words, believed from Cloudflare
+// only (speaksCloudflare) and removed when another hop passes them on.
+var cloudflareHeaders = []string{
+	"CF-Connecting-IP", "CF-Connecting-IPv6", "CF-IPCountry", "CF-Ray", "CF-Visitor",
+	"CF-Worker", "CF-Region", "CF-IPCity", "CF-IPContinent", "CF-IPLatitude", "CF-IPLongitude",
+	"CF-Postal-Code", "CF-Metro-Code", "CF-Region-Code", "CF-Timezone",
 }
 
 // Scrub prepares the headers a site will see. From an untrusted hop the
@@ -196,6 +296,10 @@ var spoofable = []string{
 func Scrub(in *http.Request, out http.Header) {
 	if !Trusted(in) {
 		for _, h := range spoofable {
+			out.Del(h)
+		}
+	} else if !SpeaksCloudflare(in) {
+		for _, h := range cloudflareHeaders {
 			out.Del(h)
 		}
 	}
