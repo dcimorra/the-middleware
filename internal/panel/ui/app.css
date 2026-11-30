@@ -1298,6 +1298,17 @@ svg.dash-spark .mem { stroke: var(--warn); stroke-dasharray: 3 2; }
 .dlg-body .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .node-title { display: flex; align-items: center; gap: 8px; font-size: 16px; margin: 0; }
 .node-title[hidden] { display: none; }
+/* A node's name with its "Show all" switch at the right; on a phone the
+   switch drops under the name rather than squeezing it. */
+.node-head { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; min-height: 32px; }
+.node-head[hidden] { display: none; }
+.node-head h2 { margin: 0; min-width: 0; }
+.node-section .node-head { margin-bottom: 12px; }
+.node-switch { margin-left: auto; display: flex; align-items: center; }
+.node-switch:empty { display: none; }
+.sites-show-all { font-size: 13px; color: var(--text-2); gap: 8px; }
+.sites-show-all:hover { color: var(--text); }
+.sites-show-all .badge { font-variant-numeric: tabular-nums; }
 .node-others:empty { display: none; }
 .dash-tunnel { display: flex; align-items: center; gap: 6px; margin: -6px 0 0; flex-wrap: wrap; }
 .num-input { max-width: 140px; }
