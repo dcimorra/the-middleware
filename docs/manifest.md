@@ -523,7 +523,8 @@ next.
   site key <domain> on`) and shows it once. A new key ends every pass of
   the old one. A service's `access.key` is asked for after the site's.
 - `security` decides by what a caller claims to be, and is the softest door
-  on purpose: the country is the edge's and can be believed, the
+  on purpose: the country is Cloudflare's or the house's own table's
+  (docs/security.md, "Where a visitor is") and can be believed, the
   User-Agent is written by the caller and can say anything. It clears out
   what identifies itself (crawlers, AI crawlers, scripts), not anyone who
   insists; `access` is for that. Four lists, all of which must pass:

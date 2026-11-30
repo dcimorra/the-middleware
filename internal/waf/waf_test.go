@@ -16,7 +16,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dcimorra/the-middleware/internal/edge"
 	"github.com/dcimorra/the-middleware/internal/events"
+	"github.com/dcimorra/the-middleware/internal/geoip"
 	"github.com/dcimorra/the-middleware/internal/manifest"
 )
 
@@ -392,6 +394,32 @@ func TestDeniedAgentsAndCountriesGet403(t *testing.T) {
 	}
 	if rec := get(h, "a.example", "203.0.113.51:1", nil); rec.Code != 200 {
 		t.Fatalf("plain client got %d", rec.Code)
+	}
+}
+
+// The way the house wires it (edge.Country), with Cloudflare's proxy not
+// in front: a client on the door directly, writing no country or a false
+// one, is still judged by where its address is.
+func TestACountryRuleHoldsWithoutCloudflare(t *testing.T) {
+	tb, err := geoip.Parse(strings.NewReader("203.0.113.0,203.0.113.127,RU\n203.0.113.128,203.0.113.255,ES\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	geoip.Use(tb)
+	t.Cleanup(func() { geoip.Use(nil) })
+	w, _, _ := newTestWAF(t, t.TempDir(), nil)
+	w.opts.Country = func(r *http.Request, _ net.IP) string { return edge.Country(r) }
+	p := DefaultPolicy()
+	p.DenyCountries = []string{"RU"}
+	if err := w.SetPolicy(p); err != nil {
+		t.Fatal(err)
+	}
+	h := w.Wrap(okHandler())
+	if rec := get(h, "a.example", "203.0.113.10:1", map[string]string{"CF-IPCountry": "ES"}); rec.Code != http.StatusForbidden {
+		t.Fatalf("a denied country with no proxy in front got %d", rec.Code)
+	}
+	if rec := get(h, "a.example", "203.0.113.200:1", nil); rec.Code != http.StatusOK {
+		t.Fatalf("an allowed country got %d", rec.Code)
 	}
 }
 

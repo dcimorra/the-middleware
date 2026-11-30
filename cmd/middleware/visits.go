@@ -55,8 +55,10 @@ func (h visitsHook) Wrap(next http.Handler) http.Handler {
 			IP: edge.ClientIP(r), Country: edge.Country(r), Mobile: r.Header.Get("Sec-CH-UA-Mobile"),
 		}
 		// Cloudflare's visitor location headers, when the zone has them
-		// on; believed from the edge only, like the country.
-		if q.Country != "" {
+		// on; believed from the edge only. Not "when there is a country"
+		// any more: the house finds one itself for a client on the door,
+		// whose CF-Region is its own word.
+		if q.Country != "" && edge.Trusted(r) {
 			q.Region = r.Header.Get("CF-Region")
 		}
 		rw := &statusWriter{ResponseWriter: w}

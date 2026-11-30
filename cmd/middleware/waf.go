@@ -82,9 +82,10 @@ func (h hook) Run(ctx context.Context, _ *app.App) error {
 	return nil
 }
 
-// edgeCountry is the country the edge says, which is all the house knows
-// without a GeoIP database. It was never wired before, so every
-// deny_countries rule in the WAF and in manifests was dead configuration.
+// edgeCountry is the client's country as internal/edge decides it:
+// Cloudflare's when it says one, the house's own table (internal/geoip)
+// otherwise. With Cloudflare's word alone, every country rule was dead
+// configuration on a site its proxy was not in front of.
 func edgeCountry(r *http.Request, _ net.IP) string { return edge.Country(r) }
 
 func dataDir(a *app.App) string { return filepath.Join(a.Root, "data") }

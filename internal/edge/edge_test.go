@@ -4,7 +4,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
+
+	"github.com/dcimorra/the-middleware/internal/geoip"
 )
 
 func from(remote string, h map[string]string) *http.Request {
@@ -111,5 +114,47 @@ func TestARangesFileReplacesTheListAndABadOneDoesNot(t *testing.T) {
 	}
 	if !Trusted(from("192.0.2.9:1", nil)) || Trusted(from("172.64.10.1:1", nil)) {
 		t.Fatal("the file's list is not the one in force")
+	}
+}
+
+// table puts a country table in use for one test.
+func table(t *testing.T, csv string) {
+	t.Helper()
+	tb, err := geoip.Parse(strings.NewReader(csv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	geoip.Use(tb)
+	t.Cleanup(func() { geoip.Use(nil) })
+}
+
+func TestWithoutCloudflareTheHouseFindsTheCountryItself(t *testing.T) {
+	table(t, "203.0.113.0,203.0.113.255,FR\n198.51.100.0,198.51.100.255,JP\n")
+	// The door reached directly, no proxy in front: the forged header is
+	// still not believed, but the address is looked up.
+	r := from("203.0.113.9:5000", map[string]string{"CF-IPCountry": "ES"})
+	if c := Country(r); c != "FR" {
+		t.Fatalf("got %q, want the table's FR", c)
+	}
+	out := r.Header.Clone()
+	Scrub(r, out)
+	if out.Get("CF-IPCountry") != "FR" {
+		t.Fatalf("the site was not told the country the house acted on: %v", out)
+	}
+	// Cloudflare speaking wins over the table.
+	if c := Country(from("127.0.0.1:1", map[string]string{"CF-Connecting-IP": "198.51.100.4", "CF-IPCountry": "pt"})); c != "PT" {
+		t.Fatalf("got %q, want Cloudflare's PT", c)
+	}
+	// Cloudflare not knowing (XX) is asked of the table, for the client
+	// it names, not for the tunnel's loopback.
+	if c := Country(from("127.0.0.1:1", map[string]string{"CF-Connecting-IP": "198.51.100.4", "CF-IPCountry": "XX"})); c != "JP" {
+		t.Fatalf("got %q, want the table's JP", c)
+	}
+	// Neither knows: Cloudflare's XX stands, so a rule on XX still works.
+	if c := Country(from("127.0.0.1:1", map[string]string{"CF-Connecting-IP": "192.0.2.1", "CF-IPCountry": "XX"})); c != "XX" {
+		t.Fatalf("got %q", c)
+	}
+	if c := Country(from("192.0.2.1:1", nil)); c != "" {
+		t.Fatalf("an address no one knows got %q", c)
 	}
 }

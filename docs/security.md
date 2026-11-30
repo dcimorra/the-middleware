@@ -284,6 +284,19 @@ request, to what no website serves: `.git/`, `.ssh/`, `.env*`, private keys,
 too; that part trusts the User-Agent, so it filters what identifies itself
 and guards nothing.
 
+**Where a visitor is.** Every country rule (the WAF's `deny_countries`,
+`access.deny_countries`, `security.countries`) asks one function,
+`edge.Country`. Cloudflare's `CF-IPCountry` wins when a trusted hop (its
+proxy, the tunnel's connector) sends it; otherwise, and when it says `XX`,
+the house looks the client's address up in its own table: DB-IP's
+"IP to Country Lite" (CC BY 4.0, credited in the panel), kept in
+`data/geoip/country.csv.gz`, loaded before the first request and
+downloaded again when a new month is out. So a name with Cloudflare's
+proxy off, or no Cloudflare at all, still has its country rules applied.
+`T1` (Tor) only exists when Cloudflare says it. A machine that cannot
+reach db-ip.com can drop the same file (or any `start,end,CC` list) there
+by hand. A site reads the same answer in `CF-IPCountry`.
+
 **Under attack.** `attack` in a manifest, or in the WAF policy for the whole
 installation and the panel, puts a proof of work in front of the site: the
 browser spends a fraction of a second, a flood pays it on every request,
