@@ -12,7 +12,7 @@ import { page, empty, errorBox, loading, table, cell, notice, search as searchBo
 import { icon } from "../lib/icons.js";
 
 import { modeBadge, aliveStatus, siteMode } from "../components/badge.js";
-import { open, confirm, field, checkbox } from "../components/dialog.js";
+import { open, confirm, field, checkbox, toggle } from "../components/dialog.js";
 import { toast, toastError } from "../components/toast.js";
 import { currentNode, setCurrentNode } from "../lib/node.js";
 import { delegate, can } from "../lib/access.js";
@@ -23,6 +23,19 @@ import { randomLabel, withLabel, commonParent, MAX_WORDS } from "../lib/words.js
 // no "fastapi" kind to detect, and the house would quietly fall back to
 // static files.
 const OWN_TEMPLATES = new Set(["fastapi", "django", "php", "astro"]);
+
+// A site switched off on purpose is out of the list until asked for: the
+// list is what the house serves, and a dozen parked experiments buried
+// the ten that are live. One the guard stopped stays in sight, because
+// nobody chose that and the operator has to see it (see keep_running).
+export function parked(site) {
+  return siteMode(site) === "stopped" && !(site.manifest && site.manifest.stopped_by);
+}
+
+// "Show all", per node ("" is this one). Kept for as long as the panel is
+// open, so going into a site and back does not hide them again, and
+// forgotten on reload: the default is what is running.
+const showAll = new Map();
 
 export function sitesScreen({ query }) {
   const search = h("input", { type: "search", placeholder: t("sites.search"), "aria-label": t("sites.search"), autocomplete: "off" });
@@ -46,9 +59,14 @@ export function sitesScreen({ query }) {
   const bulkBar = h("div", { class: "sites-bulk", hidden: true, role: "region", "aria-label": t("sitelist.selection") });
   // With other nodes linked, the list says whose sites these are, and the
   // other machines' follow, each under its name.
+  // The switch that brings the stopped sites back sits at the right of
+  // the node's name; with one node there is no name, and the bar holds
+  // only the switch, and only while there is something to bring back.
   const here = h("h2", { class: "node-title", hidden: true });
+  const hereSwitch = h("div", { class: "node-switch" });
+  const hereBar = h("div", { class: "node-head node-head-here", hidden: true }, here, hereSwitch);
   const others = h("div", { class: "node-others" });
-  p.body.append(here, bulkBar, container, count, others);
+  p.body.append(hereBar, bulkBar, container, count, others);
 
   let filter = "";
   const selected = new Set();
@@ -60,7 +78,12 @@ export function sitesScreen({ query }) {
     if (!store.get("sitesLoaded")) { clear(container).append(loading()); return; }
     const q = filter.trim().toLowerCase();
     const groupOf = (s) => (s.manifest && s.manifest.group) || "";
-    const list = (q ? all.filter((s) => s.domain.toLowerCase().includes(q) || siteMode(s).includes(q) || groupOf(s).toLowerCase().includes(q)) : all)
+    // A search looks through every site, stopped or not: a domain typed
+    // and not found because it is switched off reads as "it is gone".
+    const nParked = all.filter(parked).length;
+    const showing = showAll.get(currentNode()) || false;
+    paintHereSwitch(nParked, showing);
+    const list = (q ? all.filter((s) => s.domain.toLowerCase().includes(q) || siteMode(s).includes(q) || groupOf(s).toLowerCase().includes(q)) : showing ? all : all.filter((s) => !parked(s)))
       // Grouped sites first, by group, then the rest; by domain inside.
       .slice().sort((a, b) => (groupOf(a) === "") - (groupOf(b) === "") || groupOf(a).localeCompare(groupOf(b)) || a.domain.localeCompare(b.domain));
     for (const d of [...selected]) if (!store.site(d)) selected.delete(d);
@@ -71,6 +94,13 @@ export function sitesScreen({ query }) {
       container.append(mine
         ? empty(t("sites.emptyMine"), t("sites.emptyMineHint"), null, "globe")
         : empty(t("sites.emptyTitle"), t("sites.emptyHint"), h("button", { type: "button", class: "btn primary", onClick: newSite }, icon("plus"), t("sites.new")), "globe"));
+      count.textContent = "";
+      return;
+    }
+    if (list.length === 0 && !q) {
+      const show = h("button", { type: "button", class: "btn" }, icon("eye"), t("sites.showAll"));
+      show.addEventListener("click", () => { showAll.set(currentNode(), true); render(); });
+      container.append(empty(t("sites.noneRunning"), t(nParked === 1 ? "sites.noneRunningHintOne" : "sites.noneRunningHint", { n: nParked }), show, "power"));
       count.textContent = "";
       return;
     }
@@ -119,7 +149,8 @@ export function sitesScreen({ query }) {
     container.append(tbl);
     // The total is the list itself; the count only says something when
     // a search has left some out.
-    count.textContent = list.length === all.length ? "" : t("sites.count", { n: list.length, total: all.length });
+    // The stopped ones left out are said by the switch, not here.
+    count.textContent = !q || list.length === all.length ? "" : t("sites.count", { n: list.length, total: all.length });
   }
 
   function row(s, cols) {
@@ -424,10 +455,31 @@ export function sitesScreen({ query }) {
     for (const peer of n.members) if (peer.id !== currentNode()) list.push(peer);
     return list;
   }
+  // The "Show all" switch of one node: the count of what it brings back
+  // beside it, so the operator knows there is something behind it before
+  // touching it. Nothing stopped, no switch.
+  function stoppedSwitch(n, on, onChange) {
+    if (!n && !on) return null;
+    const sw = toggle(t("sites.showAll"));
+    sw.input.checked = on;
+    sw.input.addEventListener("change", () => onChange(sw.input.checked));
+    sw.el.classList.add("sites-show-all");
+    sw.el.append(h("span", { class: "badge" }, t(n === 1 ? "sites.stoppedOne" : "sites.stoppedMany", { n })));
+    return sw.el;
+  }
+  function paintHereSwitch(n, on) {
+    const had = hereSwitch.contains(document.activeElement);
+    const sw = stoppedSwitch(n, on, (v) => { showAll.set(currentNode(), v); render(); });
+    clear(hereSwitch);
+    if (sw) hereSwitch.append(sw);
+    if (had && sw) sw.querySelector("input").focus();
+    hereBar.hidden = here.hidden && !sw;
+  }
   function paintHere() {
     const n = store.get("nodes");
     const peers = (n && n.members) || [];
     here.hidden = peers.length === 0;
+    hereBar.hidden = here.hidden && !hereSwitch.firstChild;
     if (here.hidden) return;
     const name = currentNode() ? (peers.find((x) => x.id === currentNode()) || {}).name : n.self.name;
     clear(here).append(...[icon("server"), h("span", null, name), currentNode() ? null : h("span", { class: "badge info" }, t("dash.thisNode"))].filter(Boolean));
@@ -441,13 +493,23 @@ export function sitesScreen({ query }) {
     paintOthers();
   }
   function paintOthers() {
+    // The whole list is drawn again; the switch just touched keeps the
+    // focus, or a keyboard user would land back at the top of the page.
+    const focused = document.activeElement && document.activeElement.closest(".node-section");
+    const refocus = focused ? focused.dataset.node : null;
     clear(others);
     const q = filter.trim().toLowerCase();
     for (const { node, sites, error } of otherSites) {
-      const card = h("section", { class: "card node-section" }, h("h2", null, icon("server"), h("span", null, node.name)));
+      const all = sites || [];
+      const nParked = all.filter(parked).length;
+      const showing = showAll.get(node.id) || false;
+      const sw = error ? null : stoppedSwitch(nParked, showing, (v) => { showAll.set(node.id, v); paintOthers(); });
+      const card = h("section", { class: "card node-section", "data-node": node.id },
+        h("div", { class: "node-head" }, h("h2", null, icon("server"), h("span", null, node.name)), sw ? h("div", { class: "node-switch" }, sw) : null));
+      if (sw && refocus === node.id) setTimeout(() => sw.querySelector("input").focus(), 0);
       if (error) { card.append(notice("bad", error)); others.append(card); continue; }
-      const list = (sites || []).filter((x) => !q || x.domain.toLowerCase().includes(q) || siteMode(x).includes(q)).sort((a, b) => a.domain.localeCompare(b.domain));
-      if (!list.length) { card.append(h("p", { class: "small muted" }, q ? t("sites.noMatch") : t("sites.emptyTitle"))); others.append(card); continue; }
+      const list = all.filter((x) => q ? x.domain.toLowerCase().includes(q) || siteMode(x).includes(q) : showing || !parked(x)).sort((a, b) => a.domain.localeCompare(b.domain));
+      if (!list.length) { card.append(h("p", { class: "small muted" }, q ? t("sites.noMatch") : all.length ? t("sites.noneRunning") : t("sites.emptyTitle"))); others.append(card); continue; }
       const open_ = (x) => { setCurrentNode(node.id); navigate(`/sites/${encodeURIComponent(x.domain)}`); };
       const tw = table([
         { label: t("sites.col.domain") }, { label: t("sites.col.status") }, { label: t("sites.col.mode") }, { label: t("sitelist.col.where") },
