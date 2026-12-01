@@ -23,6 +23,8 @@ const siteBackupsUsage = `usage: middleware site backups <domain> [command]
   download <name> <copy> [file]     save a copy (gzip) to file, by default its own name
   rm <name> <copy>                  delete a copy
   log <name> [--lines 200]          what its dumps and restores said
+  send <name> <copy>                send a copy that is only here to the backup's storage
+  destinations                      where this node can send copies (a backup's "storage")
 
 What is copied, when and how many are kept is the manifest's "backups"
 (docs/manifest.md): write it in site.json, then run it once.
@@ -157,6 +159,39 @@ func (e *Env) siteBackups(c common, cl *Client, domain string, args []string, li
 		}
 		_, err := e.Stdout.Write(raw)
 		return err
+	case "send":
+		if err := need(2, "a backup's name and a copy are required"); err != nil {
+			return err
+		}
+		var up backups.Upload
+		if err := cl.Do("POST", base+"/"+args[0]+"/copies/"+args[1]+"/send", nil, &up); err != nil {
+			return err
+		}
+		fmt.Fprintf(e.Stdout, "Sent %s to %s\n", args[1], up.Storage)
+		return nil
+	case "destinations":
+		var raw []byte
+		if err := cl.Do("GET", base+"/destinations", nil, &raw); err != nil {
+			return err
+		}
+		if c.json {
+			e.printJSON(raw)
+			return nil
+		}
+		var list []struct{ Name, Protocol, Note string }
+		if err := json.Unmarshal(raw, &list); err != nil {
+			return err
+		}
+		if len(list) == 0 {
+			fmt.Fprintln(e.Stdout, "none: the operator has not set up a storage destination on this node (the Storage module, in the panel); copies stay on this server")
+			return nil
+		}
+		rows := make([][]string, 0, len(list))
+		for _, d := range list {
+			rows = append(rows, []string{d.Name, d.Protocol, d.Note})
+		}
+		Table(e.Stdout, []string{"NAME", "PROTOCOL", "NOTE"}, rows)
+		return nil
 	case "help":
 		fmt.Fprint(e.Stdout, siteBackupsUsage)
 		return nil
@@ -195,10 +230,16 @@ func (e *Env) printBackup(st backups.Status) {
 			}
 		}
 		head += fmt.Sprintf(" · keeps %d", b.KeepCopies())
+		if b.Storage != "" {
+			head += fmt.Sprintf(" · sent to %s (%d kept here)", b.Storage, b.LocalCopies())
+		}
 	}
 	fmt.Fprintln(e.Stdout, head)
 	if st.Error != "" {
 		fmt.Fprintln(e.Stdout, "  "+st.Error)
+	}
+	if st.StorageError != "" {
+		fmt.Fprintln(e.Stdout, "  the destination could not be listed: "+oneLine(st.StorageError))
 	}
 	if st.Running != "" {
 		fmt.Fprintln(e.Stdout, "  running: "+st.Running)
@@ -206,6 +247,11 @@ func (e *Env) printBackup(st backups.Status) {
 	if l := st.Last; l != nil {
 		if l.OK {
 			fmt.Fprintf(e.Stdout, "  last copy: %s ok (%s)\n", l.At.Local().Format("2006-01-02 15:04"), bytesWords(l.Bytes))
+			if u := l.Upload; u != nil && u.OK {
+				fmt.Fprintf(e.Stdout, "  sent to %s\n", u.Storage)
+			} else if u != nil {
+				fmt.Fprintf(e.Stdout, "  NOT sent to %s: %s (the copy is kept here; `send %s <copy>` once it answers)\n", u.Storage, oneLine(u.Error), st.Name)
+			}
 		} else {
 			fmt.Fprintf(e.Stdout, "  last copy: %s FAILED: %s\n", l.At.Local().Format("2006-01-02 15:04"), oneLine(l.Error))
 		}
@@ -223,9 +269,16 @@ func (e *Env) printBackup(st backups.Status) {
 	}
 	rows := make([][]string, 0, len(st.Copies))
 	for _, cp := range st.Copies {
-		rows = append(rows, []string{"  " + cp.ID, cp.At.Local().Format("2006-01-02 15:04:05"), cp.Kind, bytesWords(cp.Bytes)})
+		where := "here"
+		switch {
+		case cp.Local && cp.Remote && st.Config != nil:
+			where = "here, " + st.Config.Storage
+		case cp.Remote && st.Config != nil:
+			where = st.Config.Storage
+		}
+		rows = append(rows, []string{"  " + cp.ID, cp.At.Local().Format("2006-01-02 15:04:05"), cp.Kind, bytesWords(cp.Bytes), where})
 	}
-	Table(e.Stdout, []string{"  COPY", "TAKEN", "KIND", "SIZE"}, rows)
+	Table(e.Stdout, []string{"  COPY", "TAKEN", "KIND", "SIZE", "WHERE"}, rows)
 }
 
 func bytesWords(n int64) string {

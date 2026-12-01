@@ -404,15 +404,24 @@ func buildWire(a *app.App) app.Hook {
 		srv.RegisterTasks(api.TasksOptions{Scheduler: taskScheduler, Root: a.Root})
 	}
 	srv.RegisterGuard(api.GuardOptions{Guard: theGuard})
-	// The sites' database copies (the manifests' backups).
+	// The sites' database copies (the manifests' backups), sent to the
+	// storage module's destinations when a backup names one.
+	var remote backups.RemoteFunc
+	destinations := func() any { return []any{} }
+	if set != nil {
+		remote = set.Storage.Remote
+		destinations = func() any { return set.Storage.Choices() }
+	}
 	w.backups = backups.New(backups.Options{
 		Root: a.Root, Bus: a.Bus,
 		ServiceSpec: func(domain, service string) (*manifest.Spec, error) {
 			return a.Engine.ServiceSpec(domain, service)
 		},
 		Restart: a.Engine.Restart,
+		// The module answers "off" itself while it is.
+		Remote: remote,
 	})
-	srv.RegisterBackups(w.backups)
+	srv.RegisterBackups(w.backups, destinations)
 	// The repositories inside the sites, and the watcher that keeps the
 	// marked ones pulled (internal/repos).
 	rm := repos.New(repos.Options{DataDir: dataDir(a), Bus: a.Bus, Sites: func() []repos.Site {

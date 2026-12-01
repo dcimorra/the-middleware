@@ -63,6 +63,17 @@ type Backup struct {
 	Timezone string `json:"timezone,omitempty"`
 	// Keep is how many copies are kept, the newest; 0 is 7.
 	Keep int `json:"keep,omitempty"`
+	// Storage names a destination of the node's storage module (a
+	// storage box, an FTP account, an S3 bucket…) where every copy also
+	// goes, under <domain>/<backup>/. The destination's credentials are
+	// the node's: the manifest only names it, so a site can choose where
+	// its copies go and never learns how to reach them. A copy that could
+	// not be sent stays here and says so.
+	Storage string `json:"storage,omitempty"`
+	// KeepLocal is how many of the newest copies also stay on this
+	// machine once sent; empty is the same as keep, 0 is none (the
+	// destination holds them all). Only with storage.
+	KeepLocal *int `json:"keep_local,omitempty"`
 	// Timeout bounds a copy and a restore; 0 is an hour.
 	Timeout  Duration `json:"timeout,omitempty"`
 	Disabled bool     `json:"disabled,omitempty"`
@@ -86,6 +97,14 @@ func (b *Backup) KeepCopies() int {
 		return DefaultBackupKeep
 	}
 	return b.Keep
+}
+
+// LocalCopies is how many copies stay on this machine.
+func (b *Backup) LocalCopies() int {
+	if b.Storage == "" || b.KeepLocal == nil {
+		return b.KeepCopies()
+	}
+	return *b.KeepLocal
 }
 
 // TimeoutOrDefault bounds a copy or a restore.
@@ -221,6 +240,17 @@ func (m *Manifest) validBackups() error {
 		}
 		if b.Keep < 0 || b.Keep > maxBackupKeep {
 			return fmt.Errorf("%s.keep: %d is not between 1 and %d (0 is %d)", f, b.Keep, maxBackupKeep, DefaultBackupKeep)
+		}
+		if b.Storage != "" && !backupNameRe.MatchString(b.Storage) {
+			return fmt.Errorf("%s.storage: %q is not a destination's name (a-z, 0-9 and -, up to 32)", f, b.Storage)
+		}
+		if b.KeepLocal != nil {
+			if b.Storage == "" {
+				return fmt.Errorf("%s.keep_local: only with storage (without it every copy is here, and keep says how many)", f)
+			}
+			if *b.KeepLocal < 0 || *b.KeepLocal > b.KeepCopies() {
+				return fmt.Errorf("%s.keep_local: %d is not between 0 and keep (%d)", f, *b.KeepLocal, b.KeepCopies())
+			}
 		}
 		if b.Timeout < 0 {
 			return fmt.Errorf("%s.timeout: negative", f)

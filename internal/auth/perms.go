@@ -61,6 +61,9 @@ var permRoutes = map[string][]string{
 		"GET " + siteBase + "/tasks/{name}/log",
 		"GET " + siteBase + "/backups",
 		"GET " + siteBase + "/backups/{name}/log",
+		// The storage destinations' names and protocols, never where
+		// they are or the credentials.
+		"GET " + siteBase + "/backups/destinations",
 		"GET " + siteBase + "/guests",
 		"GET " + siteBase + "/browsers",
 	},
@@ -91,6 +94,9 @@ var permRoutes = map[string][]string{
 		"POST " + siteBase + "/tasks/{name}/disable",
 		"POST " + siteBase + "/tasks/{name}/enable",
 		"POST " + siteBase + "/backups/{name}/run",
+		// Sending again a copy the destination refused: the copy and the
+		// destination are the ones the manifest already says.
+		"POST " + siteBase + "/backups/{name}/copies/{id}/send",
 	},
 	// code decides what runs: the files, the manifest, the build, the
 	// tasks and a command where the site runs. Everything here runs as

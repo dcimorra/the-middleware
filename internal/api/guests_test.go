@@ -37,7 +37,7 @@ func (f *fixture) asTurn(site, method, path string) (int, string) {
 // says, and a pass taken back is gone at the next request.
 func TestAGuestsTurnReachesItsHostAsFarAsThePassSays(t *testing.T) {
 	f := newFixture(t).withToken()
-	f.srv.RegisterBackups(backups.New(backups.Options{Root: f.root, Bus: f.bus}))
+	f.srv.RegisterBackups(backups.New(backups.Options{Root: f.root, Bus: f.bus}), nil)
 	for _, d := range []string{"old.test", "new.test", "other.test"} {
 		f.makeSite(d)
 	}

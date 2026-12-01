@@ -2673,3 +2673,26 @@ pre.pre-wrap { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px
   .guests-levels { grid-template-columns: minmax(0, 1fr); gap: 2px 0; }
   .guests-levels dd { margin-bottom: 8px; }
 }
+
+/* The storage module's destinations, on its card. */
+.storage-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; justify-content: space-between; }
+.storage-head p { margin: 2px 0 0; }
+.storage-empty { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border: 1px dashed var(--border-strong); border-radius: var(--radius); color: var(--text-2); }
+.storage-empty p { margin: 2px 0 0; }
+.storage-list { display: flex; flex-direction: column; gap: 10px; }
+.storage-card { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.storage-card-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+.storage-icon { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; flex: none; border-radius: 10px; background: var(--surface-2); color: var(--accent); }
+.storage-card-title { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 220px; }
+.storage-card-title .row-wrap { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.storage-where { overflow-wrap: anywhere; }
+.storage-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.storage-key { border-top: 1px solid var(--border); padding-top: 10px; }
+.storage-key .log-bar { margin-bottom: 6px; }
+.storage-key .label { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; }
+.storage-pubkey { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+.storage-key p { margin: 6px 0 0; }
+.storage-dests .checklist:empty { display: none; }
+/* Where a backup's copy is: here, at its destination, or both. */
+.copy-where { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.backup-dest { display: inline-flex; align-items: center; gap: 4px; }

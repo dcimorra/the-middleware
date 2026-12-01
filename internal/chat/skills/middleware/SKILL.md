@@ -1299,6 +1299,8 @@ or `workers` entry with a database image (`mariadb:11.4`, `mysql:8`,
 | `host`, `port` | only for a server the dump does not find: a process reaches `127.0.0.1` by default, a container its own socket |
 | `schedule`, `timezone` | cron as a task's; write `timezone` with the person's zone, the machine's clock is usually UTC. No schedule: by hand only |
 | `keep` | copies kept, newest first (7 when left out) |
+| `storage` | only when the person wants the copies **off this server** (a storage box, FTP, S3, a NAS…): the name of one of the node's destinations, listed by `middleware site backups <domain> destinations`. Copies go there too; an empty list means the operator has not set one up (the Storage module, in the panel): say so, do not invent one |
+| `keep_local` | with `storage`: how many stay on this server too (`0`: none) |
 | `dump`, `restore` | `command` only: argv, the dump writes the copy to stdout, the restore reads it from stdin. E.g. Redis: `"dump": ["sh", "-c", "redis-cli --rdb /tmp/d.rdb >&2 && cat /tmp/d.rdb"]` |
 
 Then, every time, **take the first copy now and read how it went**; a
@@ -1333,6 +1335,10 @@ a copy (gzip) where you are: never commit it, it is the people's data.
 `rm <name> <copy>` deletes one.
 
 Removing an entry from `backups` stops it and keeps its copies.
+
+With `storage`, after the first copy check that it reached the
+destination: the backup's last result says `sent to <name>`, or why it
+was not (the copy is then kept here and can be sent again).
 
 ## 10. Before saying "done": the checklist
 

@@ -41,7 +41,7 @@ func turnServer(t *testing.T, site string) (root string, cl *Client) {
 		Settings: func() settings.Settings { return cur }})
 	srv.Heartbeat = 50 * time.Millisecond
 	srv.RegisterTasks(api.TasksOptions{Scheduler: tasks.NewScheduler(tasks.Options{Root: root, Bus: bus}), Root: root})
-	srv.RegisterBackups(backups.New(backups.Options{Root: root, Bus: bus}))
+	srv.RegisterBackups(backups.New(backups.Options{Root: root, Bus: bus}), nil)
 	srv.RegisterSecurity(api.SecurityOptions{Door: security.New(security.Options{Lookup: func(string) (security.Site, bool) { return security.Site{}, false }})})
 	srv.RegisterPublicPorts(api.PortsOptions{Book: &pubports.Book{Root: root}})
 	srv.RegisterSeen(seen.New(filepath.Join(root, "data", "seen")))

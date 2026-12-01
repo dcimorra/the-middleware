@@ -1228,6 +1228,8 @@ or carried by a move. Each entry is one database:
 | `schedule` | five-field cron, as a task's; empty is by hand only |
 | `timezone` | reads `schedule` in that zone; empty is the machine's clock |
 | `keep` | how many copies are kept, the newest (7 when empty, up to 1000) |
+| `storage` | a destination of the node's [storage module](modules.md#storage) (a storage box, an FTP account, a WebDAV or SMB share, an S3 bucket) where every copy also goes, under `<destination folder>/<domain>/<name>/`; it keeps `keep` there too. Only its name: the credentials are the node's |
+| `keep_local` | with `storage`: how many of the newest copies also stay on this machine; empty is `keep`, `0` is none (the destination holds them all) |
 | `timeout` | bounds a copy and a restore (`1h` when empty) |
 | `disabled` | stops the schedule; copies by hand still work |
 | `note` | for people |
@@ -1239,6 +1241,16 @@ a folder it may write, where the dump runs. It is written beside its name
 and renamed once whole; a dump that fails, is cut by `timeout` or writes
 nothing leaves no copy, and the reason (the end of what the client said) is
 the backup's last result and in `data/logs/<domain>/backup-<name>.log`.
+
+With `storage`, the copy is written here first, as always, then sent; a
+destination that refuses it (down, full, a key not installed) does not lose
+it: the copy stays here, whatever `keep_local` says, the last result says
+why (`upload`, a `backup.upload_failed` event) and the copy can be sent
+again from the panel. The copies the destination holds are listed with the
+ones here (`local`, `remote`), and one that is only there is fetched back
+to be downloaded or restored. Deleting a copy deletes it in both places. A
+destination name this node does not have (a site moved from a node that
+had it) keeps every copy here and says so.
 
 A **restore** first takes a copy of the database as it is now (kind
 `pre-restore`, the newest three kept apart from `keep`) and restores

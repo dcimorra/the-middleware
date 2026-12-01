@@ -48,7 +48,7 @@ func pilotServer(t *testing.T) (root string, cl *Client, p *autopilot.Pilot, ask
 	mgr := sites.New(root, nil, bus)
 	srv := api.New(api.Options{Root: root, Version: "test", Auth: auth.New(root, bus), Sites: mgr, Bus: bus, Settings: get, SaveSettings: save})
 	srv.RegisterTasks(api.TasksOptions{Scheduler: tasks.NewScheduler(tasks.Options{Root: root, Bus: bus}), Root: root})
-	srv.RegisterBackups(backups.New(backups.Options{Root: root, Bus: bus}))
+	srv.RegisterBackups(backups.New(backups.Options{Root: root, Bus: bus}), nil)
 	srv.RegisterVisits(visits.New(filepath.Join(root, "data", "visits")))
 	var list []string
 	p = autopilot.New(autopilot.Options{
