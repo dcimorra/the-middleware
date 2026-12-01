@@ -259,3 +259,23 @@ func TestNoModuleNoLoss(t *testing.T) {
 		t.Fatalf("upload %+v", up)
 	}
 }
+
+// keep_local 0 is "only at the destination": once a copy is there,
+// nothing of it stays on this machine.
+func TestOnlyAtTheDestination(t *testing.T) {
+	f := newFixture(t, strings.Replace(remoteSite, `"keep_local": 1`, `"keep_local": 0`, 1))
+	box := &folderRemote{root: t.TempDir()}
+	f.k.opts.Remote = func(string) (storage.Backend, error) { return box, nil }
+	for _, v := range []string{"one", "two"} {
+		f.write(t, "data.txt", v)
+		if _, err := f.k.Backup(context.Background(), "shop.example", "data", "schedule"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := localIDs(f); len(got) != 0 {
+		t.Fatalf("copies left here: %v", got)
+	}
+	if got := box.names(t); len(got) != 2 {
+		t.Fatalf("box %v", got)
+	}
+}

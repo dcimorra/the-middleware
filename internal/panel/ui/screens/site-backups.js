@@ -79,7 +79,7 @@ export function backupsTab(domain) {
       if (c.storage) {
         const local = c.keep_local === undefined || c.keep_local === null ? (c.keep || 7) : c.keep_local;
         facts.push(h("span", { class: "backup-dest" }, icon("drive", { size: 14 }), " ", t("backups.sendsTo", { name: c.storage }), " · ",
-          local === 0 ? t("backups.keepLocalNone") : t("backups.keepLocalN", { n: local })));
+          local === 0 ? t("backups.onlyThere") : t("backups.keepLocalN", { n: local })));
       }
     }
     facts.push(h("span", null, t("backups.total", { n: b.copies.length, size: fmtBytes(b.bytes || 0) })));
@@ -255,7 +255,16 @@ export function backupsTab(domain) {
       ...destinations.map((x) => h("option", { value: x.name }, `${x.name} · ${t("storage.protocol." + x.protocol)}`)),
       cfg.storage && !have.has(cfg.storage) ? h("option", { value: cfg.storage }, t("backups.storageMissing", { name: cfg.storage })) : null);
     storage.value = cfg.storage || "";
-    const keepLocal = h("input", { type: "number", min: 0, max: 1000, value: cfg.keep_local === undefined || cfg.keep_local === null ? "" : cfg.keep_local, placeholder: String(cfg.keep || 7) });
+    // With a destination: every copy here too, none here (only at the
+    // destination: keep_local 0), or only the newest few here.
+    const hasLocal = cfg.keep_local !== undefined && cfg.keep_local !== null;
+    const mode = h("select", null,
+      h("option", { value: "both" }, t("backups.modeBoth")),
+      h("option", { value: "only" }, t("backups.modeOnly")),
+      h("option", { value: "some" }, t("backups.modeSome")));
+    mode.value = !hasLocal ? "both" : cfg.keep_local === 0 ? "only" : "some";
+    const keepLocal = h("input", { type: "number", min: 1, max: 1000, value: hasLocal && cfg.keep_local > 0 ? cfg.keep_local : 2 });
+    const fMode = field(t("backups.mode"), mode, t("backups.modeHint"));
     const fKeepLocal = field(t("backups.keepLocal"), keepLocal, t("backups.keepLocalHint"));
     const fStorage = field(t("backups.storage"), storage, destinations.length ? t("backups.storageHint") : t("backups.storageNoneHint"));
     const disabled = checkbox(t("backups.disabled"), { checked: Boolean(cfg.disabled) });
@@ -275,8 +284,10 @@ export function backupsTab(domain) {
       fFile.hidden = e !== "sqlite";
       fCommand.forEach((f) => { f.hidden = e !== "command"; });
       fCron.hidden = preset.value !== "custom";
-      fKeepLocal.hidden = !storage.value;
+      fMode.hidden = !storage.value;
+      fKeepLocal.hidden = !storage.value || mode.value !== "some";
     };
+    mode.addEventListener("change", sync);
     storage.addEventListener("change", sync);
     engine.addEventListener("change", sync);
     preset.addEventListener("change", () => {
@@ -296,7 +307,7 @@ export function backupsTab(domain) {
         field(t("backups.when"), preset), fCron,
         field(t("backups.timezone"), tz, t("backups.timezoneHint")),
         field(t("backups.keep"), keep, t("backups.keepHint")),
-        fStorage, fKeepLocal,
+        fStorage, fMode, fKeepLocal,
         disabled.el,
         h("p", { class: "small muted" }, t("backups.formHint")),
       ],
@@ -333,9 +344,10 @@ export function backupsTab(domain) {
         if (Number(keep.value) && Number(keep.value) !== 7) out.keep = Number(keep.value);
         if (storage.value) {
           out.storage = storage.value;
-          if (keepLocal.value !== "") {
+          if (mode.value === "only") out.keep_local = 0;
+          if (mode.value === "some") {
             const n = Number(keepLocal.value);
-            if (!(n >= 0 && n <= (Number(keep.value) || 7))) { showError(t("backups.badKeepLocal", { keep: Number(keep.value) || 7 })); return false; }
+            if (!(n >= 1 && n <= (Number(keep.value) || 7))) { showError(t("backups.badKeepLocal", { keep: Number(keep.value) || 7 })); return false; }
             out.keep_local = n;
           }
         }
