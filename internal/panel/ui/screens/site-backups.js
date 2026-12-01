@@ -42,8 +42,13 @@ export function backupsTab(domain) {
     body);
   const subs = [];
 
+  // Where this node can send copies (the storage module's destinations),
+  // read with the list: a destination added meanwhile shows on refresh.
+  let destinations = [];
+
   async function render() {
-    const list = await api.get(base);
+    const [list, dests] = await Promise.all([api.get(base), api.get(`${base}/destinations`).catch(() => [])]);
+    destinations = dests || [];
     if (!list || list.length === 0) {
       return h("div", { class: "card" }, empty(t("backups.emptyTitle"), t("backups.emptyHint"), newBtn ? h("button", { type: "button", class: "btn primary", onClick: () => edit(null) }, icon("plus"), t("backups.new")) : null, "history"));
     }
@@ -71,11 +76,17 @@ export function backupsTab(domain) {
       facts.push(h("span", null, icon("clock", { size: 14 }), " ", words ? (c.timezone ? `${words} (${c.timezone})` : words) : t("backups.manualOnly")));
       if (b.next) facts.push(h("span", { title: fmtTime(b.next) }, t("tasks.nextIn", { when: fmtAgo(b.next, t) })));
       facts.push(h("span", null, t("backups.keeps", { n: c.keep || 7 })));
+      if (c.storage) {
+        const local = c.keep_local === undefined || c.keep_local === null ? (c.keep || 7) : c.keep_local;
+        facts.push(h("span", { class: "backup-dest" }, icon("drive", { size: 14 }), " ", t("backups.sendsTo", { name: c.storage }), " · ",
+          local === 0 ? t("backups.keepLocalNone") : t("backups.keepLocalN", { n: local })));
+      }
     }
     facts.push(h("span", null, t("backups.total", { n: b.copies.length, size: fmtBytes(b.bytes || 0) })));
     const lines = [h("div", { class: "backup-facts small muted" }, ...facts)];
     if (b.error) lines.push(h("p", { class: "small muted" }, t("backups.orphanHint")));
     if (b.running) lines.push(h("p", { class: "status" }, h("span", { class: "dot warn" }), t(b.running === "restore" ? "backups.restoringNow" : "backups.copyingNow")));
+    if (b.storage_error) lines.push(h("div", { class: "error-box small" }, h("strong", null, t("backups.storageUnreachable", { name: c ? c.storage : "" })), h("div", { class: "mono" }, b.storage_error)));
     if (b.last) lines.push(result(b.last, "last"));
     if (b.last_restore) lines.push(result(b.last_restore, "restore"));
     lines.push(b.copies.length ? copiesTable(b) : h("p", { class: "small muted" }, t("backups.noCopies")));
@@ -84,10 +95,18 @@ export function backupsTab(domain) {
 
   function result(r, what) {
     const when = h("span", { title: fmtTime(r.at) }, fmtAgo(r.at, t));
+    if (r.ok && r.upload && !r.upload.ok) {
+      // The copy is taken and kept here; the destination refused it.
+      return h("div", { class: "error-box small" },
+        h("strong", null, t("backups.uploadFailed", { name: r.upload.storage })), " · ", when,
+        h("div", { class: "mono" }, r.upload.error || ""),
+        h("div", { class: "small muted" }, t("backups.uploadFailedHint")));
+    }
     if (r.ok) {
       return h("p", { class: "status small" }, h("span", { class: "dot ok" }),
         t(what === "last" ? "backups.lastOk" : "backups.restoreOk", { copy: r.copy || "" }), " · ", when,
-        r.bytes ? " · " + fmtBytes(r.bytes) : null);
+        r.bytes ? " · " + fmtBytes(r.bytes) : null,
+        r.upload && r.upload.ok ? " · " + t("backups.uploadedTo", { name: r.upload.storage }) : null);
     }
     return h("div", { class: "error-box small" },
       h("strong", null, t(what === "last" ? "backups.lastFailed" : "backups.restoreFailed")), " · ", when,
@@ -95,16 +114,35 @@ export function backupsTab(domain) {
   }
 
   function copiesTable(b) {
-    const cols = [{ label: t("backups.col.taken") }, { label: t("backups.col.kind") }, { label: t("backups.col.size") }, { label: "", class: "right" }];
+    const dest = b.config && b.config.storage;
+    const cols = [{ label: t("backups.col.taken") }, { label: t("backups.col.kind") }, { label: t("backups.col.size") }];
+    if (dest) cols.push({ label: t("backups.col.where") });
+    cols.push({ label: "", class: "right" });
+    const whereCell = (cp) => cell(h("span", { class: "copy-where" },
+      cp.local !== false ? h("span", { class: "badge" }, icon("server", { size: 12 }), " ", t("backups.here")) : null,
+      cp.remote ? h("span", { class: "badge ok" }, icon("drive", { size: 12 }), " ", dest) : null), t("backups.col.where"));
     const rows = b.copies.map((cp) => h("tr", null,
       cell(h("span", { title: cp.id }, fmtTime(cp.at)), t("backups.col.taken")),
       cell(t("backups.kind." + cp.kind), t("backups.col.kind")),
       cell(fmtBytes(cp.bytes), t("backups.col.size")),
+      dest ? whereCell(cp) : null,
       cell(h("div", { class: "row-actions" },
+        dest && canRun && cp.local !== false && !cp.remote && cp.kind !== "pre-restore" ? sendBtn(b, cp) : null,
         canEdit ? h("a", { class: "btn sm ghost", href: apiURL(`${base}/${enc(b.name)}/copies/${enc(cp.id)}`), download: `${domain}-${b.name}-${cp.id}` }, icon("download"), t("backups.download")) : null,
         canEdit && b.config ? h("button", { type: "button", class: "btn sm", disabled: Boolean(b.running) || (b.config.engine === "command" && !(b.config.restore || []).length), title: b.config.engine === "command" && !(b.config.restore || []).length ? t("backups.noRestore") : "", onClick: () => restore(b, cp) }, icon("history"), t("backups.restore")) : null,
         canEdit ? h("button", { type: "button", class: "icon-btn sm", title: t("common.delete"), "aria-label": t("backups.deleteCopy"), onClick: () => delCopy(b, cp) }, icon("trash")) : null), "", "right")));
     return table(cols, rows, { responsive: true }).el;
+  }
+
+  // A copy taken while the destination refused it, sent again.
+  function sendBtn(b, cp) {
+    const btn = h("button", { type: "button", class: "btn sm ghost", title: t("backups.sendHint", { name: b.config.storage }) }, icon("upload"), t("backups.send"));
+    btn.addEventListener("click", async () => {
+      btn.classList.add("busy");
+      try { await api.post(`${base}/${enc(b.name)}/copies/${enc(cp.id)}/send`); toast(t("backups.sent", { name: b.config.storage }), "ok"); refresh(); }
+      catch (e) { toastError(e); } finally { btn.classList.remove("busy"); }
+    });
+    return btn;
   }
 
   function runBtn(b) {
@@ -208,6 +246,18 @@ export function backupsTab(domain) {
     try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { zone = ""; }
     const tz = h("input", { type: "text", class: "mono", value: b ? cfg.timezone || "" : zone, placeholder: "Europe/Madrid" });
     const keep = h("input", { type: "number", min: 1, max: 1000, value: cfg.keep || 7 });
+    // Where the copies go: this machine only, or one of the node's
+    // storage destinations as well. A destination the manifest names and
+    // this node does not have stays listed, so saving does not drop it.
+    const have = new Set(destinations.map((x) => x.name));
+    const storage = h("select", null,
+      h("option", { value: "" }, t("backups.storageNone")),
+      ...destinations.map((x) => h("option", { value: x.name }, `${x.name} · ${t("storage.protocol." + x.protocol)}`)),
+      cfg.storage && !have.has(cfg.storage) ? h("option", { value: cfg.storage }, t("backups.storageMissing", { name: cfg.storage })) : null);
+    storage.value = cfg.storage || "";
+    const keepLocal = h("input", { type: "number", min: 0, max: 1000, value: cfg.keep_local === undefined || cfg.keep_local === null ? "" : cfg.keep_local, placeholder: String(cfg.keep || 7) });
+    const fKeepLocal = field(t("backups.keepLocal"), keepLocal, t("backups.keepLocalHint"));
+    const fStorage = field(t("backups.storage"), storage, destinations.length ? t("backups.storageHint") : t("backups.storageNoneHint"));
     const disabled = checkbox(t("backups.disabled"), { checked: Boolean(cfg.disabled) });
 
     const fServer = [field(t("backups.service"), service, t("backups.serviceHint")), field(t("backups.database"), database, t("backups.databaseHint"))];
@@ -225,7 +275,9 @@ export function backupsTab(domain) {
       fFile.hidden = e !== "sqlite";
       fCommand.forEach((f) => { f.hidden = e !== "command"; });
       fCron.hidden = preset.value !== "custom";
+      fKeepLocal.hidden = !storage.value;
     };
+    storage.addEventListener("change", sync);
     engine.addEventListener("change", sync);
     preset.addEventListener("change", () => {
       const p = PRESETS.find((x) => x.key === preset.value);
@@ -244,6 +296,7 @@ export function backupsTab(domain) {
         field(t("backups.when"), preset), fCron,
         field(t("backups.timezone"), tz, t("backups.timezoneHint")),
         field(t("backups.keep"), keep, t("backups.keepHint")),
+        fStorage, fKeepLocal,
         disabled.el,
         h("p", { class: "small muted" }, t("backups.formHint")),
       ],
@@ -278,6 +331,14 @@ export function backupsTab(domain) {
         put("schedule", cron.value.trim());
         if (out.schedule) put("timezone", tz.value.trim());
         if (Number(keep.value) && Number(keep.value) !== 7) out.keep = Number(keep.value);
+        if (storage.value) {
+          out.storage = storage.value;
+          if (keepLocal.value !== "") {
+            const n = Number(keepLocal.value);
+            if (!(n >= 0 && n <= (Number(keep.value) || 7))) { showError(t("backups.badKeepLocal", { keep: Number(keep.value) || 7 })); return false; }
+            out.keep_local = n;
+          }
+        }
         if (disabled.input.checked) out.disabled = true;
         if (cfg.note) out.note = cfg.note;
         if (cfg.timeout) out.timeout = cfg.timeout;

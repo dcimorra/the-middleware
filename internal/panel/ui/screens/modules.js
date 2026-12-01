@@ -11,6 +11,7 @@ import { onEvent } from "../lib/stream.js";
 import { page, load, empty, notice } from "../components/page.js";
 import { icon } from "../lib/icons.js";
 import { openCodeProviders, vendorModels } from "./opencode-providers.js";
+import { storageDestinations } from "./storage-destinations.js";
 import { usageBlock } from "../components/usage.js";
 
 // The vendors' own modules: a key and their models, run by OpenCode.
@@ -110,9 +111,9 @@ export function modulesScreen() {
     return el;
   }
 
-  const GROUPS = ["connect", "deploy", "agents", "work", "other"];
-  const GROUP_OF = { cloudflare: "connect", "dns-rfc2136": "connect", "dns-hetzner": "connect", "dns-desec": "connect", vpn: "connect", github: "deploy", openspec: "work", "agent-claude": "agents", "agent-agy": "agents", "agent-opencode": "agents", "agent-openai": "agents", "agent-deepseek": "agents", "agent-zai": "agents", "agent-kimi": "agents", "agent-qwen": "agents", "agent-mistral": "agents", "agent-xai": "agents" };
-  const ICON_OF = { cloudflare: "globe", "dns-rfc2136": "globe", "dns-hetzner": "globe", "dns-desec": "globe", vpn: "lock", github: "branch", openspec: "file", "agent-claude": "sparkles", "agent-agy": "sparkles", "agent-opencode": "sparkles", "agent-openai": "sparkles", "agent-deepseek": "sparkles", "agent-zai": "sparkles", "agent-kimi": "sparkles", "agent-qwen": "sparkles", "agent-mistral": "sparkles", "agent-xai": "sparkles" };
+  const GROUPS = ["connect", "storage", "deploy", "agents", "work", "other"];
+  const GROUP_OF = { storage: "storage", cloudflare: "connect", "dns-rfc2136": "connect", "dns-hetzner": "connect", "dns-desec": "connect", vpn: "connect", github: "deploy", openspec: "work", "agent-claude": "agents", "agent-agy": "agents", "agent-opencode": "agents", "agent-openai": "agents", "agent-deepseek": "agents", "agent-zai": "agents", "agent-kimi": "agents", "agent-qwen": "agents", "agent-mistral": "agents", "agent-xai": "agents" };
+  const ICON_OF = { storage: "drive", cloudflare: "globe", "dns-rfc2136": "globe", "dns-hetzner": "globe", "dns-desec": "globe", vpn: "lock", github: "branch", openspec: "file", "agent-claude": "sparkles", "agent-agy": "sparkles", "agent-opencode": "sparkles", "agent-openai": "sparkles", "agent-deepseek": "sparkles", "agent-zai": "sparkles", "agent-kimi": "sparkles", "agent-qwen": "sparkles", "agent-mistral": "sparkles", "agent-xai": "sparkles" };
   // The panel's own words for a module when it has them; the module's
   // (in English, from the server) otherwise.
   const said = (key, fallback) => { const s = t(key); return s === key ? fallback : s; };
@@ -150,7 +151,8 @@ export function modulesScreen() {
     if (folded) form.append(fields);
     const lines = checklist();
     const verifyBtn = h("button", { type: "button", class: "btn", hidden: simple || !(m.needs && m.needs.length) }, t("modules.verify"));
-    const enableBtn = h("button", { type: "submit", class: "btn primary", hidden: simple && m.enabled }, m.enabled ? t("modules.save") : t("modules.enable"));
+    // A module with nothing to type (storage) has nothing to save once on.
+    const enableBtn = h("button", { type: "submit", class: "btn primary", hidden: (simple || visible.length === 0) && m.enabled }, m.enabled ? t("modules.save") : t("modules.enable"));
     const disableBtn = h("button", { type: "button", class: "btn" + (simple ? " danger" : ""), hidden: !m.enabled }, t("modules.disable"));
     // Forgetting the credentials is the rare and the destructive one: a
     // quiet red word at the far end of the row, not a third button.
@@ -192,7 +194,7 @@ export function modulesScreen() {
       if (r && r.ok !== false) {
         m.enabled = true; paintState(); enableBtn.textContent = t("modules.save"); disableBtn.hidden = false;
         // A vendor's card shows its models once it is on: drawn again.
-        if (simple || VENDORS.has(m.key)) load(body, render);
+        if (simple || VENDORS.has(m.key) || m.key === "storage") load(body, render);
       }
     });
     disableBtn.addEventListener("click", async () => {
@@ -215,6 +217,8 @@ export function modulesScreen() {
       m.installed === false && m.enabled && !agentBin ? notice("warn", t("modules.notInstalled")) : null,
       // OpenCode has no sign-in of its own: a key per provider instead.
       m.key === "agent-opencode" ? openCodeProviders() : null,
+      // The storage module is its destinations, added once it is on.
+      m.key === "storage" && m.enabled ? storageDestinations() : null,
       // A vendor with a subscription sign-in (OpenAI's Codex) offers it,
       // beside its models.
       LOGIN_VENDORS.has(m.key) || (!VENDORS.has(m.key) && agentBin && m.key !== "agent-opencode") ? signIn(m) : null,

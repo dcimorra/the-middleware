@@ -56,6 +56,9 @@ type Options struct {
 	// Parallel is how many copies are taken at once (2 when 0): every
 	// site's nightly copy at 03:00 is every database read at once.
 	Parallel int
+	// Remote opens a storage destination by name, for the backups that
+	// send their copies to one; nil is a node without the storage module.
+	Remote RemoteFunc
 }
 
 // Kinds of copy, by what made it.
@@ -83,6 +86,10 @@ type Copy struct {
 	At    time.Time `json:"at"`
 	Bytes int64     `json:"bytes"`
 	Kind  string    `json:"kind"`
+	// Local says the file is on this machine, Remote that the backup's
+	// storage destination holds it.
+	Local  bool `json:"local"`
+	Remote bool `json:"remote,omitempty"`
 }
 
 // Result is how a copy or a restore ended.
@@ -94,6 +101,8 @@ type Result struct {
 	Seconds float64   `json:"seconds"`
 	Bytes   int64     `json:"bytes,omitempty"`
 	Copy    string    `json:"copy,omitempty"`
+	// Upload is how sending the copy to the backup's destination went.
+	Upload *Upload `json:"upload,omitempty"`
 }
 
 // record is data/backups/<domain>/<name>/state.json.
@@ -113,6 +122,9 @@ type Status struct {
 	Copies      []Copy           `json:"copies"`
 	Bytes       int64            `json:"bytes"`
 	Error       string           `json:"error,omitempty"`
+	// StorageError says the destination could not be listed: the copies
+	// shown are this machine's only.
+	StorageError string `json:"storage_error,omitempty"`
 }
 
 // Keeper takes, keeps and restores the copies.
@@ -122,6 +134,7 @@ type Keeper struct {
 	running   map[string]string
 	lastCheck time.Time
 	slots     chan struct{}
+	lists     map[string]remoteList
 }
 
 // New builds a keeper. Nothing is scheduled until Run.
@@ -141,7 +154,7 @@ func New(opts Options) *Keeper {
 	if abs, err := filepath.Abs(opts.Root); err == nil {
 		opts.Root = abs
 	}
-	return &Keeper{opts: opts, running: map[string]string{}, slots: make(chan struct{}, opts.Parallel)}
+	return &Keeper{opts: opts, running: map[string]string{}, slots: make(chan struct{}, opts.Parallel), lists: map[string]remoteList{}}
 }
 
 func (k *Keeper) data() string                 { return filepath.Join(k.opts.Root, "data") }
@@ -207,7 +220,7 @@ func (k *Keeper) Copies(domain, name string) []Copy {
 		if err != nil {
 			continue
 		}
-		out = append(out, Copy{ID: e.Name(), At: at, Bytes: info.Size(), Kind: m[2]})
+		out = append(out, Copy{ID: e.Name(), At: at, Bytes: info.Size(), Kind: m[2], Local: true})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
 	return out
@@ -227,12 +240,22 @@ func (k *Keeper) Path(domain, name, id string) (string, error) {
 
 // Delete removes a copy.
 func (k *Keeper) Delete(domain, name, id string) error {
-	p, err := k.Path(domain, name, id)
-	if err != nil {
-		return err
+	if !manifest.ValidName(domain) || !manifest.ValidBackupName(name) || !ValidCopy(id) {
+		return ErrNotFound
 	}
-	if err := os.Remove(p); err != nil {
-		return err
+	p, err := k.Path(domain, name, id)
+	local := err == nil
+	if local {
+		if err := os.Remove(p); err != nil {
+			return err
+		}
+	}
+	there, rerr := k.deleteRemote(context.Background(), domain, name, id)
+	if rerr != nil {
+		return fmt.Errorf("deleted here, not from the destination: %w", rerr)
+	}
+	if !local && !there {
+		return fmt.Errorf("%w: no copy %s", ErrNotFound, id)
 	}
 	k.emit("backup.deleted", domain, "operator", "", name+": "+id+" deleted", map[string]any{"backup": name, "copy": id})
 	return nil
@@ -273,6 +296,13 @@ func (k *Keeper) List(domain string) ([]Status, error) {
 
 func (k *Keeper) status(domain, name string, b *manifest.Backup, siteOff bool) Status {
 	st := Status{Name: name, Config: b, Copies: k.Copies(domain, name)}
+	if b != nil && b.Storage != "" {
+		rc, err := k.remoteCopies(context.Background(), domain, name, b, false)
+		if err != nil {
+			st.StorageError = err.Error()
+		}
+		st.Copies = merged(st.Copies, rc)
+	}
 	for _, c := range st.Copies {
 		st.Bytes += c.Bytes
 	}
@@ -342,7 +372,20 @@ func (k *Keeper) Check(domain, name, id string) error {
 	}
 	if id != "" {
 		if _, err := k.Path(domain, name, id); err != nil {
-			return err
+			if b.Storage == "" {
+				return err
+			}
+			rc, rerr := k.remoteCopies(context.Background(), domain, name, b, false)
+			if rerr != nil {
+				return rerr
+			}
+			found := false
+			for _, c := range rc {
+				found = found || c.ID == id
+			}
+			if !found {
+				return err
+			}
 		}
 		if b.Engine == "command" && len(b.Restore) == 0 {
 			return fmt.Errorf("%w: %v", ErrInvalid, ErrNoRestore)
@@ -367,6 +410,13 @@ func (k *Keeper) backup(ctx context.Context, domain, name, trigger, kind string)
 		return Copy{}, err
 	}
 	res.OK, res.Bytes, res.Copy = true, c.Bytes, c.ID
+	if _, b, err := k.load(domain, name); err == nil {
+		if b.Storage != "" && kind != KindPreRestore {
+			res.Upload = k.send(ctx, domain, name, b, c)
+			c.Remote = res.Upload.OK
+		}
+		k.pruneLocal(ctx, domain, name, b)
+	}
 	k.save(domain, name, func(r *record) { r.Last = res })
 	k.emit("backup.done", domain, actorOf(trigger), "", fmt.Sprintf("%s: %s (%s)", name, c.ID, sizeWords(c.Bytes)), map[string]any{"backup": name, "copy": c.ID, "bytes": c.Bytes, "trigger": trigger})
 	return c, nil
@@ -465,28 +515,7 @@ func (k *Keeper) dump(ctx context.Context, domain, name, kind string, start time
 		return Copy{}, err
 	}
 	fmt.Fprintf(log, "ok: %s, %s of dump, %s compressed\n", id, sizeWords(n), sizeWords(info.Size()))
-	k.prune(domain, name, b.KeepCopies())
 	return Copy{ID: id, At: start.UTC().Truncate(time.Second), Bytes: info.Size(), Kind: kind}, nil
-}
-
-// prune keeps the newest keep copies, and the newest few a restore took
-// first.
-func (k *Keeper) prune(domain, name string, keep int) {
-	kept, pre := 0, 0
-	for _, c := range k.Copies(domain, name) {
-		if c.Kind == KindPreRestore {
-			pre++
-			if pre <= preRestoreKept {
-				continue
-			}
-		} else {
-			kept++
-			if kept <= keep {
-				continue
-			}
-		}
-		_ = os.Remove(filepath.Join(k.Dir(domain, name), c.ID))
-	}
 }
 
 // RestoreOptions say how a restore goes.
@@ -504,8 +533,10 @@ func (k *Keeper) Restore(ctx context.Context, domain, name, id string, o Restore
 	if err != nil {
 		return Result{}, err
 	}
-	p, err := k.Path(domain, name, id)
-	if err != nil {
+	if !ValidCopy(id) {
+		return Result{}, ErrNotFound
+	}
+	if _, err := k.Path(domain, name, id); err != nil && b.Storage == "" {
 		return Result{}, err
 	}
 	if !k.begin(domain, name, "restore") {
@@ -542,6 +573,13 @@ func (k *Keeper) Restore(ctx context.Context, domain, name, id string, o Restore
 		if _, err := k.backup(ctx, domain, name, o.Trigger, KindPreRestore); err != nil {
 			return finish(fmt.Errorf("nothing was restored: the copy of the database as it is now failed first (%v); restore without it only if it cannot be copied", err))
 		}
+	}
+	// A copy only the destination holds is brought back now, after the
+	// safety copy: the safety copy's own pruning would otherwise remove a
+	// copy fetched before it, if keep_local leaves none here.
+	p, err := k.fetch(ctx, domain, name, id, b)
+	if err != nil {
+		return finish(err)
 	}
 	in, err := os.Open(p)
 	if err != nil {

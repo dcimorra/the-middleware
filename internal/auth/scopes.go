@@ -80,6 +80,8 @@ var scopeRoutes = map[string][]string{
 		"GET /api/v1/sites/{domain}/backups/{name}/copies/{id}",
 		"DELETE /api/v1/sites/{domain}/backups/{name}/copies/{id}",
 		"POST /api/v1/sites/{domain}/backups/{name}/copies/{id}/restore",
+		"POST /api/v1/sites/{domain}/backups/{name}/copies/{id}/send",
+		"GET /api/v1/sites/{domain}/backups/destinations",
 	},
 	// browsers is the node's pool of browsers as a site sees it: which
 	// there are and who holds them, taking a free one and giving it back.
@@ -98,6 +100,7 @@ var scopeRoutes = map[string][]string{
 		"GET /api/v1/sites/{domain}/backups",
 		"GET /api/v1/sites/{domain}/backups/{name}/log",
 		"GET /api/v1/sites/{domain}/backups/{name}/copies/{id}",
+		"GET /api/v1/sites/{domain}/backups/destinations",
 	},
 	// autopilot is the house's autonomous agent's own (AutopilotScopes):
 	// creating a site, which the API holds to its weekly allowance and

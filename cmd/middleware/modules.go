@@ -20,7 +20,9 @@ import (
 	"github.com/dcimorra/the-middleware/internal/modules/dnsapi"
 	"github.com/dcimorra/the-middleware/internal/modules/github"
 	"github.com/dcimorra/the-middleware/internal/modules/openspec"
+	storagemod "github.com/dcimorra/the-middleware/internal/modules/storage"
 	"github.com/dcimorra/the-middleware/internal/settings"
+	"github.com/dcimorra/the-middleware/internal/storage"
 )
 
 func init() {
@@ -45,6 +47,8 @@ type moduleSet struct {
 	OpenSpec   *openspec.Module
 	// DNS are the DNS providers that are not Cloudflare (houseDNS).
 	DNS []*dnsapi.Module
+	// Storage is the node's places outside itself for the backups.
+	Storage *storagemod.Module
 }
 
 var (
@@ -89,13 +93,19 @@ func buildModules(root string, bus *events.Bus, restart func(context.Context, st
 	for _, m := range dnsMods {
 		mgr.Register(m)
 	}
+	st, err := storage.OpenStore(root)
+	if err != nil {
+		return nil, err
+	}
+	stm := storagemod.New(mgr, st)
+	mgr.Register(stm)
 	// The VPN and the agent modules are built in wire.go: they need the
 	// helper, the secrets box and the provider registry, which this file
 	// does not know about.
 	if err := registerExtraModules(mgr, root, bus, dm); err != nil {
 		return nil, err
 	}
-	return &moduleSet{Manager: mgr, Cloudflare: cf, GitHub: gh, Deps: dm, OpenSpec: osp, DNS: dnsMods}, nil
+	return &moduleSet{Manager: mgr, Cloudflare: cf, GitHub: gh, Deps: dm, OpenSpec: osp, DNS: dnsMods, Storage: stm}, nil
 }
 
 // modulesHook builds the registry at start so a bad secret key fails the

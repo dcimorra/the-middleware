@@ -849,12 +849,14 @@ with `backup.*` events (`backup.started`, `backup.done`, `backup.failed`,
 
 | method | path | body / result |
 | --- | --- | --- |
-| GET | `/sites/{domain}/backups` | → `[{name, config, next?, running?, last?, last_restore?, copies: [{id, at, bytes, kind}], bytes, error?}]`: each backup of the manifest (`config` is its entry), newest copy first, `last` and `last_restore` `{at, trigger, ok, error?, seconds, bytes?, copy?}`. A folder of a backup no longer in the manifest that still holds copies is listed with `config: null` and `error` |
+| GET | `/sites/{domain}/backups` | → `[{name, config, next?, running?, last?, last_restore?, copies: [{id, at, bytes, kind, local, remote?}], bytes, error?, storage_error?}]`: each backup of the manifest (`config` is its entry), newest copy first, `last` and `last_restore` `{at, trigger, ok, error?, seconds, bytes?, copy?, upload?}`. With `storage`, the copies are this machine's and the destination's together (`local`, `remote` say where each is; the destination's listing is a minute old at most), `upload` is `{storage, ok, error?, seconds}` and `storage_error` says the destination could not be listed. A folder of a backup no longer in the manifest that still holds copies is listed with `config: null` and `error` |
+| GET | `/sites/{domain}/backups/destinations` | → `[{name, protocol, note?}]`: the storage module's destinations a backup may name in `storage`, never where they are nor their credentials; empty while the module is off |
 | POST | `/sites/{domain}/backups/{name}/run` | `{wait?}` → 202 `{started}`; with `wait`, the copy `{id, at, bytes, kind}` once written, 422 with the client's words when it failed |
 | GET | `/sites/{domain}/backups/{name}/log` | `?lines=200` → `text/plain`, the end of `data/logs/{domain}/backup-{name}.log` |
-| GET | `/sites/{domain}/backups/{name}/copies/{id}` | the copy as kept, `application/gzip`, as an attachment |
-| DELETE | `/sites/{domain}/backups/{name}/copies/{id}` | → `{ok}` |
-| POST | `/sites/{domain}/backups/{name}/copies/{id}/restore` | `{wait?, no_safety_copy?}` → 202 `{started}`; with `wait`, `{at, trigger, ok, seconds, copy}`, 422 when it failed. A copy of the database as it is now (`pre-restore`) is taken first and nothing is restored when it fails, unless `no_safety_copy`. 400 for a `command` backup without `restore` |
+| GET | `/sites/{domain}/backups/{name}/copies/{id}` | the copy as kept, `application/gzip`, as an attachment; a copy only the destination holds is fetched back here first |
+| POST | `/sites/{domain}/backups/{name}/copies/{id}/send` | → `{storage, ok, error?, seconds}`: sends a copy that is only here to the backup's destination (one taken while it was refusing them); 422 when it fails again |
+| DELETE | `/sites/{domain}/backups/{name}/copies/{id}` | → `{ok}`, from this machine and from the destination |
+| POST | `/sites/{domain}/backups/{name}/copies/{id}/restore` | `{wait?, no_safety_copy?}` → 202 `{started}`; with `wait`, `{at, trigger, ok, seconds, copy}`, 422 when it failed. A copy of the database as it is now (`pre-restore`) is taken first and nothing is restored when it fails, unless `no_safety_copy`; a copy only the destination holds is then fetched back. 400 for a `command` backup without `restore` |
 
 ## Nodes
 
@@ -1040,6 +1042,29 @@ The module is enabled like any other (`POST /modules/vpn/enable` with
 `endpoint`, and optionally `listen_port` and `subnet`); its routes answer
 404 until then. It needs the privileged helper: `wg` and `nft` are its
 business, never this process's.
+
+## Storage
+
+Places outside the node for the sites' backups (`internal/storage`): the
+module `storage` is enabled with nothing to type, and its destinations are
+added on its routes, which answer 404 until then. A destination is
+`{name, protocol, host, port?, user?, password?, path?, share?, bucket?,
+region?, domain?, path_style?, http?, note?}` with `protocol` one of `sftp`,
+`scp`, `rsync` (the destination's own SSH key, made here), `ftp`, `ftps`
+(AUTH TLS), `ftps-implicit`, `webdav`, `smb` (`share`, `domain?`) or `s3`
+(`bucket`, `region?`, `path_style?`; `user` is the access key and
+`password` the secret key). Passwords are kept encrypted in
+`data/storage/destinations.json` and never shown back; keys are
+`data/storage/keys/<name>`. The destinations are this node's and are never
+carried to another.
+
+| method | path | result |
+| --- | --- | --- |
+| GET | `/modules/storage/destinations` | → `{destinations: [{…destination without password, has_password, public_key?}], protocols, ports}` |
+| PUT | `/modules/storage/destinations/{name}` | a destination → the destination as listed; an empty `password` keeps the stored one, and an SSH protocol gets a key the first time (`public_key`, to install on the server) |
+| DELETE | `/modules/storage/destinations/{name}` | → `{ok}`; its key goes too, what it holds on the server stays |
+| POST | `/modules/storage/destinations/{name}/test` | → `{ok, lines: [{ok, text}]}`: a small file written under `middleware-test/`, listed, read back, compared and deleted |
+| POST | `/modules/storage/destinations/{name}/key` | `{private?}` → the destination: a new SSH key, or the one given (OpenSSH or PEM, without a passphrase) |
 
 ## Guard
 

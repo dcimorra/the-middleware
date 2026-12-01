@@ -22,9 +22,24 @@ import (
 // one: they run on their own and answer at once (progress as backup.*
 // events), unless the caller asks to wait, as the CLI does for an agent
 // that wants to know how it ended.
-func (s *Server) RegisterBackups(k *backups.Keeper) {
+//
+// destinations lists the storage module's destinations a backup may name
+// (their names and protocols, never their credentials); nil is none.
+func (s *Server) RegisterBackups(k *backups.Keeper, destinations func() any) {
 	s.registerDatabases(k)
 	base := Prefix + "/sites/{domain}/backups"
+	s.Handle("GET", base+"/destinations", "Where this node can send a backup's copies: the storage module's destinations, [{name, protocol, note?}], empty while the module is off. A backup names one in its manifest (backups.<name>.storage)", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		if _, err := domainOf(r); err != nil {
+			return nil, err
+		}
+		if destinations == nil {
+			return []any{}, nil
+		}
+		if v := destinations(); v != nil {
+			return v, nil
+		}
+		return []any{}, nil
+	})
 	s.Handle("GET", base, "The site's backups as its manifest describes them, each with its copies (newest first), next run, last copy and last restore", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		domain, err := domainOf(r)
 		if err != nil {
@@ -84,9 +99,11 @@ func (s *Server) RegisterBackups(k *backups.Keeper) {
 		if err != nil {
 			return nil, err
 		}
-		p, err := k.Path(domain, name, r.PathValue("id"))
+		// A copy only the storage destination holds is fetched back
+		// first, and stays here like any other copy.
+		p, err := k.Fetch(r.Context(), domain, name, r.PathValue("id"))
 		if err != nil {
-			return nil, backupErr(err)
+			return nil, failedErr(err)
 		}
 		f, err := os.Open(p)
 		if err != nil {
@@ -113,6 +130,17 @@ func (s *Server) RegisterBackups(k *backups.Keeper) {
 			return nil, backupErr(err)
 		}
 		return OK, nil
+	})
+	s.Handle("POST", base+"/{name}/copies/{id}/send", "Send a copy that is only here to the backup's storage destination (one taken while the destination refused them) → the upload {storage, ok, error?, seconds}", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		domain, name, err := backupOf(r)
+		if err != nil {
+			return nil, err
+		}
+		up, err := k.SendAgain(r.Context(), domain, name, r.PathValue("id"))
+		if err != nil {
+			return nil, failedErr(err)
+		}
+		return up, nil
 	})
 	s.Handle("POST", base+"/{name}/copies/{id}/restore", "Put a copy back over the database: {wait?, no_safety_copy?}. A copy of the database as it is now is taken first (kind pre-restore) and nothing is restored if it fails, unless no_safety_copy. → 202 {started}, or with wait the result {ok, error?, seconds}", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		domain, name, err := backupOf(r)

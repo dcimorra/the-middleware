@@ -54,6 +54,13 @@ jobs:
       # removes its volumes by. It pulls nothing.
       - name: volumes, live
         run: DOCKER=1 go test ./internal/relocate -run TestARealVolumeMovesWithItsSiteFileForFile -v
+      # The storage module's SFTP, SCP and rsync go through the machine's
+      # OpenSSH and rsync: tested against an sshd the test starts as the
+      # runner's user, with the key the house made installed in it.
+      - name: storage over ssh, live
+        run: |
+          sudo apt-get install -y -q openssh-server openssh-client rsync
+          STORAGE_SSHD=1 go test ./internal/storage -run TestSSHProtocolsAgainstARealSSHD -v
       - name: build
         run: go build -o middleware ./cmd/middleware
       - name: no third-party dependencies in the core

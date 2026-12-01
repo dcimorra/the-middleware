@@ -13,6 +13,8 @@ func TestBackupsValidate(t *testing.T) {
 		`{"version":2,"workers":{"db":{"command":["mariadbd"],"runtime":"docker","docker":{"image":"mariadb:11.4"}}},"backups":{"db":{"engine":"mysql","service":"db","database":"*"}}}`,
 		`{"version":2,"run":{"command":["x"]},"backups":{"pg":{"engine":"postgres","user":"app","password_env":"DB_PASSWORD","host":"127.0.0.1","port":5432}}}`,
 		`{"version":2,"backups":{"r":{"engine":"command","dump":["sh","-c","cat x"],"restore":["sh","-c","cat > x"]}}}`,
+		`{"version":2,"backups":{"app":{"engine":"sqlite","file":"a.db","storage":"box","keep":5,"keep_local":0}}}`,
+		`{"version":2,"backups":{"app":{"engine":"sqlite","file":"a.db","storage":"s3-fsn"}}}`,
 	}
 	for _, s := range ok {
 		if _, err := Parse([]byte(s)); err != nil {
@@ -30,6 +32,9 @@ func TestBackupsValidate(t *testing.T) {
 		`{"version":2,"backups":{"x":{"engine":"mysql","host":"a b"}}}`:                                                                                     "backups.x.host",
 		`{"version":2,"backups":{"x":{"engine":"mysql","schedule":"daily"}}}`:                                                                               "backups.x.schedule",
 		`{"version":2,"backups":{"x":{"engine":"mysql","keep":-1}}}`:                                                                                        "backups.x.keep",
+		`{"version":2,"backups":{"x":{"engine":"sqlite","file":"a.db","storage":"Box/../x"}}}`:                                                              "backups.x.storage",
+		`{"version":2,"backups":{"x":{"engine":"sqlite","file":"a.db","keep_local":1}}}`:                                                                    "only with storage",
+		`{"version":2,"backups":{"x":{"engine":"sqlite","file":"a.db","storage":"box","keep":3,"keep_local":4}}}`:                                           "backups.x.keep_local",
 		`{"version":2,"backups":{"x":{"engine":"command"}}}`:                                                                                                "backups.x.dump",
 		`{"version":2,"backups":{"x":{"engine":"mysql","dump":["x"]}}}`:                                                                                     "command engine",
 		`{"version":2,"backups":{"x":{"engine":"mysql","password":"s3cret"}}}`:                                                                              "unknown field",

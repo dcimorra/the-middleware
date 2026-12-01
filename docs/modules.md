@@ -346,6 +346,43 @@ Inside Docker it works when the helper runs in the container: uncomment
 in `docker-compose.yml`. The entrypoint then starts the helper as root
 and drops to the `middleware` user for the supervisor.
 
+## storage
+
+Places outside the node where the sites' backups can go: a storage box,
+an FTP account, a WebDAV or SMB share, an S3 bucket, any server reached
+over SSH. Enabled with nothing to type; its card then lists the node's
+**destinations**, each added with its protocol and credentials, tested
+for real (a file written, listed, read back, compared and deleted) and
+removed there. A site's backup names one in its manifest
+(`backups.<name>.storage`, docs/manifest.md) and never sees more than
+its name.
+
+| protocol | how | signs in with |
+| --- | --- | --- |
+| `sftp` | the machine's `sftp` (OpenSSH), batch mode | a key the node makes per destination |
+| `scp` | `scp`, and `ssh` for `mkdir`, `ls`, `rm`, `mv` (needs a shell on the other side) | the same key |
+| `rsync` | `rsync` over `ssh` (no shell needed) | the same key |
+| `ftp`, `ftps`, `ftps-implicit` | written here: passive mode, TLS on the data channel with the control's session resumed | user and password |
+| `webdav` | written here: `MKCOL`, `PUT`, `MOVE`, `PROPFIND` | user and password (basic) |
+| `smb` | the machine's `smbclient` (SMB 3), credentials in a file, never on its command line | user, password, optional domain |
+| `s3` | written here: Signature Version 4, path or virtual-host style; AWS, Hetzner Object Storage, Backblaze B2, R2, Wasabi, MinIO… | access key and secret key |
+
+- **Needs**: nothing. `ssh`, `rsync` and `smbclient` come with the
+  installer's packages (**Install requirements** in the panel).
+- **SSH keys**: an ed25519 key per destination, made when it is saved and
+  kept in `data/storage/keys/<name>`; its public half is on the card, to
+  add to the server's authorized keys (a storage box's key list). Any
+  existing key without a passphrase can be pasted instead. The server's
+  host key is learnt on the first connection and required afterwards.
+- **Stored**: `data/storage/destinations.json`, passwords encrypted with the
+  modules' key, never shown back. A file put lands under a temporary name
+  and is renamed once whole where the protocol can rename.
+- **Node-bound**: destinations and keys are this machine's and are never
+  propagated; another node adds its own (and installs its own key).
+- **A Hetzner Storage Box**, for example: `sftp` or `rsync` on port 23
+  (SSH there), `ftps`, `webdav` (`https://uXXXXX.your-storagebox.de`) or
+  `smb` (share `backup`).
+
 ## docker
 
 Run a site as a container instead of a process: `run.runtime: "docker"` in

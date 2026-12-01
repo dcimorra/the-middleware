@@ -38,6 +38,11 @@ func testInstaller(t *testing.T) (*Installer, *Recorder, *bytes.Buffer) {
 	rec.Path["git"] = true
 	rec.Path["wg"] = true
 	rec.Path["nft"] = true
+	// The storage module's programs: present, so the steps below are
+	// about what they test (TestThePackagesStepInstallsTheStoragePrograms).
+	rec.Path["ssh"] = true
+	rec.Path["rsync"] = true
+	rec.Path["smbclient"] = true
 	// A fake binary stands in for the running executable.
 	src := filepath.Join(t.TempDir(), "middleware-src")
 	if err := os.WriteFile(src, []byte("#!/bin/sh\necho middleware 1.2.3\n"), 0o755); err != nil {
@@ -649,5 +654,22 @@ func TestTheSystemFindsALibraryThatIsThere(t *testing.T) {
 	}
 	if (System{}).HasLib("libnot-a-library-anyone-has.so.9") {
 		t.Fatal("a library that does not exist was found")
+	}
+}
+
+// The storage module's SFTP, SCP, rsync and SMB destinations run the
+// machine's programs: a server without them gets them with the rest, by
+// each distribution's own package name.
+func TestThePackagesStepInstallsTheStoragePrograms(t *testing.T) {
+	in, rec, out := testInstaller(t)
+	for _, b := range []string{"ssh", "rsync", "smbclient"} {
+		delete(rec.Path, b)
+	}
+	if _, _, err := in.stepPackages(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	want := "sudo apt-get install -y -q -o DPkg::Lock::Timeout=300 curl sqlite3 openssh-client rsync smbclient"
+	if got := strings.Join(rec.Mutations(), "\n"); got != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
 	}
 }

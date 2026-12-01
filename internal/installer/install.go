@@ -469,6 +469,23 @@ func (in *Installer) stepPackages() (bool, string, error) {
 			missing = append(missing, pkg)
 		}
 	}
+	// The storage module's protocols that are programs, not code of the
+	// house's: ssh, sftp and scp, rsync, and smbclient for SMB shares
+	// (internal/storage). Each has a name per distribution.
+	for _, p := range []struct {
+		bin  string
+		pkgs map[string]string
+	}{
+		{"ssh", map[string]string{"apt-get": "openssh-client", "dnf": "openssh-clients", "apk": "openssh-client", "pacman": "openssh", "zypper": "openssh-clients"}},
+		{"rsync", map[string]string{"apt-get": "rsync", "dnf": "rsync", "apk": "rsync", "pacman": "rsync", "zypper": "rsync"}},
+		{"smbclient", map[string]string{"apt-get": "smbclient", "dnf": "samba-client", "apk": "samba-client", "pacman": "smbclient", "zypper": "samba-client"}},
+	} {
+		if _, err := in.Exec.LookPath(p.bin); err != nil {
+			if pkg := p.pkgs[name]; pkg != "" {
+				missing = append(missing, pkg)
+			}
+		}
+	}
 	// Libraries → package, per package manager: libatomic is what Node's
 	// official arm64 builds (the ones nvm downloads) link against, and a
 	// minimal Ubuntu on an Oracle aarch64 machine does not have it. Every
