@@ -2696,3 +2696,5 @@ pre.pre-wrap { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px
 /* Where a backup's copy is: here, at its destination, or both. */
 .copy-where { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .backup-dest { display: inline-flex; align-items: center; gap: 4px; }
+.np-allow-add { margin-top: 16px; }
+.np-allow-add + .np-fold { margin-top: 18px; }

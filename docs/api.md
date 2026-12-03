@@ -664,7 +664,8 @@ through the house takes names off the internet.
 
 | method | path | result |
 | --- | --- | --- |
-| GET | `/waf` | → `{global: policy, blocked: [{ip, until, reason, strikes}], recent: [{ip, hits, status}], attack: {global: rules, counts: {domain or "panel": {served, solved}}}, ban: {off, max_retry, find_minutes, ban_minutes, factor, max_ban_days}, watched: [{ip, score, first, offenses: [{at, reason, host, path}]}]}`; `policy.ban` sets the bans (defaults 5 attempts in 10 minutes, 60 minutes ×4 per repeat, at most 30 days) |
+| GET | `/waf` | → `{global: policy, blocked: [{ip, until, reason, strikes}], recent: [{ip, hits, status}], attack: {global: rules, counts: {domain or "panel": {served, solved}}}, ban: {off, max_retry, find_minutes, ban_minutes, factor, max_ban_days}, watched: [{ip, score, first, offenses: [{at, reason, host, path}]}], house: [{ip, why}]}`; `policy.allow` is the allow list (`"203.0.113.7 # home"`, CIDRs too; saving it lifts their bans) and `house` the node's and the mesh's own public addresses, allowed by themselves; `policy.ban` sets the bans (defaults 5 attempts in 10 minutes, 60 minutes ×4 per repeat, at most 30 days) |
+| GET | `/waf/you` | → `{ip}`: the address the request came from as the WAF sees it (ask the panel's own node) |
 | PUT | `/waf` | global policy → policy (400 with the field when it does not validate) |
 | POST | `/waf/block` | `{ip, duration?: "1h", reason?}` → `{ok}` (default one day; pushed to the kernel through the helper when it runs) |
 | DELETE | `/waf/block/{ip}` | → `{ok}` |

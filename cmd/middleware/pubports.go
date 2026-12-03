@@ -153,6 +153,7 @@ func housePorts(a *app.App) []manifest.HeldPort {
 func wirePublicPorts(a *app.App, srv *api.Server) {
 	thePorts = &pubports.Book{Root: a.Root}
 	host := &publicHost{root: a.Root, book: thePorts, helper: helper.Dial(""), reserved: housePorts(a)}
+	thePublic = host
 	a.Engine.SetPublic(host)
 	srv.RegisterPublicPorts(api.PortsOptions{Book: thePorts, Reserved: host.Reserved, PublicIP: host.PublicIP})
 }
