@@ -111,7 +111,10 @@ func buildWAF(a *app.App) app.Hook {
 		return nil
 	}
 	theWAF = w
-	return hook{wrap: w.Wrap, run: w.Run}
+	return hook{wrap: w.Wrap, run: func(ctx context.Context) {
+		w.Run(ctx)
+		go keepHouse(ctx, w)
+	}}
 }
 
 // wafSite is the policy a request for a site is judged under: for a

@@ -30,9 +30,10 @@ export function wafScreen() {
   const attackCard = h("div", { class: "card np-attack" });
   const trafficCard = h("div", { class: "card" });
   const blockedCard = h("div", { class: "card pad0" });
+  const allowCard = h("div", { class: "card" });
   const banCard = h("div", { class: "card" });
   const policyCard = h("div", { class: "card" });
-  p.body.append(attackCard, trafficCard, blockedCard, banCard, policyCard);
+  p.body.append(attackCard, trafficCard, blockedCard, allowCard, banCard, policyCard);
   blockBtn.addEventListener("click", () => blockDialog());
   const subs = [];
   let timer = null;
@@ -157,7 +158,7 @@ export function wafScreen() {
       cell(h("code", null, b.ip), null, "primary"),
       cell(b.reason || "", t("waf.reason")),
       cell(b.until ? h("span", { title: fmtTime(b.until) }, fmtAgo(b.until, t)) : t("waf.forever"), t("waf.until")),
-      cell(unblockBtn(b.ip), null, "right"),
+      cell(h("div", { class: "np-row-actions" }, allowQuick(b.ip), unblockBtn(b.ip)), null, "right"),
     ));
     const recentRows = (recent || []).slice(0, 20).map((r) => h("tr", null,
       cell(h("code", null, r.ip), null, "primary"),
@@ -178,6 +179,16 @@ export function wafScreen() {
     b.addEventListener("click", async () => {
       if (!(await confirm({ title: t("waf.unblockQ", { ip }), confirmLabel: t("waf.unblock") }))) return;
       try { await api.del(`/waf/block/${enc(ip)}`); toast(t("waf.unblocked", { ip }), "ok"); refresh(); } catch (e) { toastError(e); }
+    });
+    return b;
+  }
+  // Allowing a blocked address unblocks it too: the server lifts the
+  // bans of every address the list covers when it is saved.
+  function allowQuick(ip) {
+    const b = h("button", { type: "button", class: "btn sm ghost" }, t("waf.allowIt"));
+    b.addEventListener("click", async () => {
+      if (!(await confirm({ title: t("waf.allowQ", { ip }), body: t("waf.allowQHint"), confirmLabel: t("waf.allowIt") }))) return;
+      try { await saveAllow((list) => [...list, ip]); toast(t("waf.allowed", { ip }), "ok"); } catch (e) { toastError(e); }
     });
     return b;
   }
@@ -257,13 +268,105 @@ export function wafScreen() {
         : h("p", { class: "np-none" }, icon("check", { size: 16 }), h("span", null, t("ban.none")))];
   }
 
-  async function refresh() {
+  // ---- allow list ----
+  // The policy is read again right before it is written, so a list saved
+  // here never puts back a rate someone changed in the other form.
+  async function saveAllow(change) {
+    const d = await api.get("/waf");
+    const g = d.global || {};
+    const allow = change(g.allow || []);
+    const out = { ...g };
+    if (allow.length) out.allow = allow; else delete out.allow;
+    await api.put("/waf", out);
+    await refresh(true);
+  }
+  const splitEntry = (s) => {
+    const i = s.indexOf("#");
+    return i < 0 ? [s.trim(), ""] : [s.slice(0, i).trim(), s.slice(i + 1).trim()];
+  };
+  // An address or a CIDR, v4 or v6; the server has the last word.
+  const looksLikeAddress = (v) => /^[0-9a-f:.]+(\/\d{1,3})?$/i.test(v) && /[.:]/.test(v);
+
+  function allowSection(global, house, you) {
+    const list = global.allow || [];
+    const addr = h("input", { type: "text", class: "mono", placeholder: "203.0.113.7 · 198.51.100.0/24", autocomplete: "off", spellcheck: "false" });
+    const note = h("input", { type: "text", placeholder: t("waf.allowNotePh"), autocomplete: "off" });
+    const add = h("button", { type: "submit", class: "btn" }, icon("plus"), t("waf.allowAdd"));
+    const err = h("div", { class: "error-box", hidden: true });
+    const listed = (ip) => list.some((e) => splitEntry(e)[0] === ip || splitEntry(e)[0] === ip + "/32" || splitEntry(e)[0] === ip + "/128");
+    const mine = you && !listed(you) ? h("button", { type: "button", class: "btn ghost" }, t("waf.allowMine", { ip: you })) : null;
+    const form = h("form", { class: "np-allow-add", novalidate: true },
+      h("div", { class: "form-row" }, field(t("waf.address"), addr), field(t("waf.allowNote"), note)),
+      err,
+      h("div", { class: "form-actions" }, mine, add));
+    const submit = async (ip, n) => {
+      err.hidden = true;
+      if (!looksLikeAddress(ip)) { err.textContent = t("waf.allowBad", { v: ip || "—" }); err.hidden = false; return; }
+      if (listed(ip)) { err.textContent = t("waf.allowDup", { ip }); err.hidden = false; return; }
+      add.classList.add("busy");
+      try { await saveAllow((l) => [...l, n ? `${ip} # ${n}` : ip]); toast(t("waf.allowed", { ip }), "ok"); }
+      catch (ex) { err.textContent = ex.message; err.hidden = false; }
+      finally { add.classList.remove("busy"); }
+    };
+    form.addEventListener("submit", (e) => { e.preventDefault(); submit(addr.value.trim(), note.value.trim().replace(/#/g, "")); });
+    if (mine) mine.addEventListener("click", () => submit(you, note.value.trim().replace(/#/g, "") || t("waf.allowMineNote")));
+
+    const remove = (entry) => {
+      const [ip] = splitEntry(entry);
+      const b = h("button", { type: "button", class: "btn sm ghost", "aria-label": t("waf.allowRemove") }, t("waf.allowRemove"));
+      b.addEventListener("click", async () => {
+        if (!(await confirm({ title: t("waf.allowRemoveQ", { ip }), body: t("waf.allowRemoveHint"), confirmLabel: t("waf.allowRemove") }))) return;
+        try { await saveAllow((l) => l.filter((x) => x !== entry)); toast(t("waf.allowRemoved", { ip }), "ok"); } catch (e) { toastError(e); }
+      });
+      return b;
+    };
+    const rows = list.map((entry) => {
+      const [ip, n] = splitEntry(entry);
+      return h("tr", null,
+        cell(h("code", null, ip), null, "primary"),
+        cell(n ? n : h("span", { class: "muted" }, "—"), t("waf.allowNote")),
+        cell(ip === you || ip === you + "/32" || ip === you + "/128" ? h("span", { class: "badge ok" }, t("waf.allowYou")) : "", null),
+        cell(remove(entry), null, "right"));
+    });
+    const houseRows = (house || []).map((x) => h("tr", null,
+      cell(h("code", null, x.ip), null, "primary"),
+      cell(x.why === "this node" ? t("waf.houseSelf") : x.why.startsWith("node ") ? t("waf.houseNode", { name: x.why.slice(5) }) : x.why, t("waf.allowNote")),
+      cell(h("span", { class: "badge" }, t("waf.houseAuto")), null, "right")));
+    return [
+      h("h2", null, t("waf.allowTitle"), list.length ? h("span", { class: "np-quiet" }, String(list.length)) : null),
+      h("p", { class: "np-lead" }, t("waf.allowSub")),
+      rows.length ? table([{ label: t("waf.address") }, { label: t("waf.allowNote") }, { label: "" }, { label: "" }], rows, { responsive: true }).el
+        : h("p", { class: "np-none" }, h("span", null, t("waf.allowNone"))),
+      form,
+      h("details", { class: "np-fold" },
+        h("summary", null, t("waf.houseTitle"), houseRows.length ? h("span", { class: "np-quiet" }, String(houseRows.length)) : null),
+        h("div", { class: "np-fold-body" },
+          h("p", { class: "hint" }, t("waf.houseHint")),
+          houseRows.length ? table([{ label: t("waf.address") }, { label: t("waf.allowNote") }, { label: "" }], houseRows, { responsive: true }).el
+            : h("p", { class: "np-none" }, h("span", null, t("waf.houseNone"))))),
+    ];
+  }
+
+  // The address the operator is at, asked of the panel's own node: a
+  // node reached through the mesh would see the node that relayed it.
+  let you = null;
+  async function whoAmI() {
+    if (you !== null) return you;
+    try { you = (await api.at("").get("/waf/you")).ip || ""; } catch { you = ""; }
+    return you;
+  }
+
+  // force redraws the allow list after it saved: its fields still hold
+  // what was just added, which would otherwise read as being edited.
+  async function refresh(force) {
     const d = await api.get("/waf");
     // A form being edited is not redrawn under the operator's fingers by
     // an event from elsewhere.
     const editing = (card) => card.querySelector("form button[type=submit]:not(:disabled)");
     clear(attackCard).append(attack(d.global || {}));
     if (!editing(policyCard)) clear(policyCard).append(h("h2", null, t("waf.policy")), h("p", { class: "np-lead" }, t("waf.policyHint")), policyForm(d.global || {}));
+    const me = await whoAmI();
+    if (force === true || ![...allowCard.querySelectorAll("input")].some((i) => i.value)) clear(allowCard).append(...allowSection(d.global || {}, d.house, me).filter(Boolean));
     if (!editing(banCard)) clear(banCard).append(...banForm(d.global || {}, d.ban || {}, d.watched).filter(Boolean));
     clear(blockedCard).append(...[blockedTable(d.blocked, d.recent)].flat(Infinity).filter(Boolean));
     return null;

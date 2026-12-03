@@ -61,7 +61,9 @@ type Policy struct {
 	// AllowAgents are substrings of crawlers let through the
 	// under-attack challenge.
 	AllowAgents []string `json:"allow_agents,omitempty"`
-	// Allow are CIDRs (or single addresses) that bypass everything.
+	// Allow are CIDRs (or single addresses) that bypass everything: not
+	// rate-limited, not struck, never banned. Each may carry a note after
+	// a "#" (AllowEntry).
 	Allow []string `json:"allow,omitempty"`
 	// Trips is how many rate-limit hits in one minute block an address.
 	Trips int `json:"trips,omitempty"`
@@ -190,6 +192,12 @@ type WAF struct {
 	// ones the operator logged in from.
 	offenders sync.Map
 	trusted   sync.Map
+
+	// house are the house's own public addresses (allow.go, SetHouse),
+	// allowed like the operator's list; houseList is the same for the
+	// panel, with why each is there. Under mu.
+	house     []netip.Addr
+	houseList []House
 }
 
 type compiledPolicy struct {
@@ -255,6 +263,7 @@ func (w *WAF) SetPolicy(p Policy) error {
 		return err
 	}
 	w.emit(events.Event{Type: "waf.policy", Actor: "operator", Message: "global policy updated"})
+	w.forgive("on the allow list")
 	return nil
 }
 
@@ -438,6 +447,10 @@ func (w *WAF) block(ip net.IP, dur time.Duration, reason, actor string, strike b
 
 // Unblock removes ip from the list; a missing entry is not an error.
 func (w *WAF) Unblock(ip net.IP) error {
+	return w.unblock(ip, "operator", "")
+}
+
+func (w *WAF) unblock(ip net.IP, actor, msg string) error {
 	if ip == nil {
 		return errors.New("unblock: not an address")
 	}
@@ -451,7 +464,7 @@ func (w *WAF) Unblock(ip net.IP) error {
 		return err
 	}
 	if had {
-		w.emit(events.Event{Type: "waf.unblocked", Subject: key, Actor: "operator", Data: map[string]any{"ip": key}})
+		w.emit(events.Event{Type: "waf.unblocked", Subject: key, Actor: actor, Message: msg, Data: map[string]any{"ip": key}})
 	}
 	if w.OnUnblock != nil {
 		w.OnUnblock(ip)
@@ -576,7 +589,7 @@ func ParseSize(s string) (int64, error) {
 }
 
 func parsePrefix(s string) (netip.Prefix, error) {
-	s = strings.TrimSpace(s)
+	s, _ = AllowEntry(s)
 	if p, err := netip.ParsePrefix(s); err == nil {
 		return p, nil
 	}
@@ -642,15 +655,13 @@ func (w *WAF) Wrap(next http.Handler) http.Handler {
 		}
 		addr, _ := netip.AddrFromSlice(ip)
 		addr = addr.Unmap()
+		if w.Allowed(addr) {
+			next.ServeHTTP(rw, r)
+			return
+		}
 		w.mu.RLock()
 		c := w.compiled
 		w.mu.RUnlock()
-		for _, p := range c.allow {
-			if p.Contains(addr) {
-				next.ServeHTTP(rw, r)
-				return
-			}
-		}
 		if op := w.operator.Load(); op != nil && (*op)(r) {
 			// The operator, on the panel: not rate-limited, not tripped,
 			// and the address trusted for the strikes too.
@@ -779,6 +790,9 @@ func (w *WAF) refuse(rw http.ResponseWriter, r *http.Request, ip net.IP, page st
 // Run evicts idle buckets and picks up block-list changes made from the
 // CLI until ctx ends. It returns at once.
 func (w *WAF) Run(ctx context.Context) {
+	// A ban from before the address was on the list (written by hand,
+	// or by a version that did not forgive) is lifted at start.
+	w.forgive("on the allow list")
 	go func() {
 		t := time.NewTicker(5 * time.Second)
 		defer t.Stop()

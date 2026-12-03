@@ -387,8 +387,16 @@ the panel lifts the house's block, while fail2ban keeps SSH closed to that
 address until its own time is up (`fail2ban-client unban <ip>` ends it).
 
 Never banned: loopback, the private and CGNAT ranges (the VPN's, the
-mesh's), the allow list, and an address the operator logged in from in
-the last week. Behind the tunnel the address is the edge's
+mesh's), the allow list, the house's own public addresses, and an address
+the operator logged in from in the last week. The allow list is the
+node's (`allow` in the WAF policy, the panel's "Allow list"): addresses
+and networks, each with an optional note after a `#`, that the WAF lets
+through untouched, rate limit included; saving it lifts the bans of what
+it covers. The house's own addresses are found every minute: this node's
+public address and the global ones on its interfaces, and the public
+address of every other node of the mesh. A site that fetches its own
+pages through Cloudflare comes back as the node, and with twenty
+refusals in a minute it used to ban its own node from every site. Behind the tunnel the address is the edge's
 `CF-Connecting-IP`; the kernel cannot cut those (they arrive from
 cloudflared), so for them the ban is the WAF's 403.
 

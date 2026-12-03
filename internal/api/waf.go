@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/dcimorra/the-middleware/internal/attack"
+	"github.com/dcimorra/the-middleware/internal/edge"
 	"github.com/dcimorra/the-middleware/internal/traffic"
 	"github.com/dcimorra/the-middleware/internal/waf"
 )
@@ -47,8 +48,22 @@ func (s *Server) RegisterWAF(o WAFOptions) {
 			att["counts"] = o.Attack.Counts()
 		}
 		pol := wf.Policy()
+		house := wf.House()
+		if house == nil {
+			house = []waf.House{}
+		}
 		return map[string]any{"global": pol, "blocked": blocked, "recent": recent, "attack": att,
-			"ban": pol.Ban.Effective(), "watched": wf.Watched()}, nil
+			"ban": pol.Ban.Effective(), "watched": wf.Watched(), "house": house}, nil
+	})
+	// The panel asks its own node, never one through the mesh: the node
+	// at the other end would see the node that relayed the call, not the
+	// operator's browser.
+	s.Handle("GET", p+"/you", "The address this request came from, as the waf sees it", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		ip := edge.ClientIP(r)
+		if ip == nil {
+			return map[string]any{"ip": ""}, nil
+		}
+		return map[string]any{"ip": ip.String()}, nil
 	})
 	s.Handle("PUT", p, "Replace the global policy", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		wf, err := need()

@@ -131,13 +131,8 @@ func (w *WAF) exempt(ip net.IP) bool {
 	if a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast() || a.IsUnspecified() || netip.MustParsePrefix("100.64.0.0/10").Contains(a) {
 		return true
 	}
-	w.mu.RLock()
-	allow := w.compiled.allow
-	w.mu.RUnlock()
-	for _, p := range allow {
-		if p.Contains(a) {
-			return true
-		}
+	if w.Allowed(a) {
+		return true
 	}
 	if v, ok := w.trusted.Load(a.String()); ok && v.(time.Time).After(w.now()) {
 		return true
