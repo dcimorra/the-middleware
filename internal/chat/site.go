@@ -829,6 +829,10 @@ type RecentChat struct {
 	Turns   int  `json:"turns"`
 	Running bool `json:"running,omitempty"`
 	Asking  bool `json:"asking,omitempty"`
+	// Pinned is a favourite: the bar sets it apart from the rest and
+	// keeps it past the limit, so the ones the operator chose to keep are
+	// a click away however many others were used since.
+	Pinned bool `json:"pinned,omitempty"`
 }
 
 // Recent is the conversations last used, the last first: limit of them,
@@ -837,7 +841,9 @@ type RecentChat struct {
 // back to a conversation was the node, the site, its chat and then the
 // list of that site's conversations. A site's own conversations are left
 // out while idle (a program is on their other side), and so is one with
-// no message yet, as List leaves it out.
+// no message yet, as List leaves it out, unless it is a favourite: an
+// emptied favourite is a group of sites kept on purpose. Favourites stay
+// past the limit too.
 func (m *Manager) Recent(limit int) []RecentChat {
 	all := m.scan()
 	out := []RecentChat{}
@@ -846,11 +852,11 @@ func (m *Manager) Recent(limit int) []RecentChat {
 		r, busy := m.running[name]
 		// One at work is listed whoever opened it, as the bar always did:
 		// a turn of the site's code costs and holds a slot like any other.
-		if !busy && (a.origin == OriginSite || a.turns == 0) {
+		if !busy && (a.origin == OriginSite || (a.turns == 0 && !a.pinned)) {
 			continue
 		}
 		domain, id := split(name)
-		c := RecentChat{WaitingChat: WaitingChat{Name: name, Domain: domain, ID: id, Title: a.title, Updated: a.updated}, Turns: a.turns, Running: busy, Asking: a.asking && !busy}
+		c := RecentChat{WaitingChat: WaitingChat{Name: name, Domain: domain, ID: id, Title: a.title, Updated: a.updated}, Turns: a.turns, Running: busy, Asking: a.asking && !busy, Pinned: a.pinned}
 		if busy && r.started.After(c.Updated) {
 			c.Updated = r.started
 		}
@@ -868,7 +874,7 @@ func (m *Manager) Recent(limit int) []RecentChat {
 	}
 	kept := out[:0]
 	for i, c := range out {
-		if i < limit || c.Running || c.Asking {
+		if i < limit || c.Running || c.Asking || c.Pinned {
 			kept = append(kept, c)
 		}
 	}
@@ -957,8 +963,7 @@ func (m *Manager) PurgeAll() (purged, busy int, err error) {
 type MultiChat struct {
 	RecentChat
 	// Sites are the other sites it works on, beside Domain.
-	Sites  []string `json:"sites"`
-	Pinned bool     `json:"pinned,omitempty"`
+	Sites []string `json:"sites"`
 }
 
 // Multi is every conversation of several sites of this node, the last
@@ -976,7 +981,7 @@ func (m *Manager) Multi() []MultiChat {
 			continue
 		}
 		domain, id := split(name)
-		c := MultiChat{RecentChat: RecentChat{WaitingChat: WaitingChat{Name: name, Domain: domain, ID: id, Title: a.title, Updated: a.updated}, Turns: a.turns, Running: busy, Asking: a.asking && !busy}, Sites: append([]string(nil), a.sites...), Pinned: a.pinned}
+		c := MultiChat{RecentChat: RecentChat{WaitingChat: WaitingChat{Name: name, Domain: domain, ID: id, Title: a.title, Updated: a.updated}, Turns: a.turns, Running: busy, Asking: a.asking && !busy, Pinned: a.pinned}, Sites: append([]string(nil), a.sites...)}
 		if busy && r.started.After(c.Updated) {
 			c.Updated = r.started
 		}

@@ -103,10 +103,15 @@ export function liveChats({ onCount } = {}) {
     // than a group per node, so the one just used is always on top.
     const network = !delegate() && (((store.get("nodes") || {}).members) || []).length > 0;
     const items = rows.map((r) => {
-      const item = h("button", { type: "button", class: "live-item" + (r.asking ? " asking" : ""), role: "menuitem" },
+      // A favourite stands apart from the rest at a glance (the operator
+      // asked for it): a tinted row with a filled star before the name,
+      // in the list's order by use rather than a group of its own, so the
+      // one just used is still on top.
+      const item = h("button", { type: "button", class: "live-item" + (r.asking ? " asking" : "") + (r.pinned ? " pinned" : ""), role: "menuitem" },
         h("span", { class: "live-mark" + (r.asking ? " asking" : r.running ? " talking" : "") }),
         h("span", { class: "live-main" },
           h("span", { class: "live-name" },
+            r.pinned ? h("span", { class: "live-star", title: t("chat.pinned") }, icon("star")) : null,
             h("b", null, r.domain === "middleware" ? t("nav.house") : r.domain),
             network && r.nodeName ? h("span", { class: "live-node" }, r.nodeName) : null),
           h("small", null, r.title || t("chat.untitled"))),
@@ -179,7 +184,7 @@ export function liveChats({ onCount } = {}) {
   let timer = null;
   const soon = () => { clearTimeout(timer); timer = setTimeout(load, 400); };
   onEvent("agent.", (ev) => { if (/^agent\.(done|error|question|started)$/.test(ev.type)) soon(); });
-  onEvent("chat.", (ev) => { if (/^chat\.(purged|reset)$/.test(ev.type)) soon(); });
+  onEvent("chat.", (ev) => { if (/^chat\.(purged|reset|pinned|cleared)$/.test(ev.type)) soon(); });
   store.subscribe("nodes", soon);
   // Not from a tab nobody is looking at: a panel left open in the
   // background asked every node for its conversations three times a

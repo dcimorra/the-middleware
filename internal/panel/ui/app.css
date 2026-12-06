@@ -199,6 +199,15 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 20px 0; }
 .live-main small { color: var(--text-3); font-size: 12.5px; }
 .live-side { flex: none; font-size: 12px; color: var(--text-3); }
 .live-item.asking .live-side { color: var(--warn); font-weight: 600; }
+/* A favourite: tinted, with a rail and a filled star, so it reads apart
+   from the rest without leaving the order by use. */
+.live-item.pinned { position: relative; background: color-mix(in srgb, var(--warn) 9%, transparent); }
+.live-item.pinned::before { content: ""; position: absolute; left: 3px; top: 10px; bottom: 10px; width: 3px; border-radius: 3px; background: var(--warn); }
+.live-item.pinned:hover, .live-item.pinned:focus-visible { background: color-mix(in srgb, var(--warn) 15%, transparent); }
+.live-item.pinned + .live-item.pinned { margin-top: 2px; }
+.live-star { flex: none; display: inline-flex; color: var(--warn); }
+.live-star svg { width: 14px; height: 14px; }
+.live-star svg path { fill: currentColor; }
 /* Always there (the last used, not only the ones alive): quiet while
    nothing is, an icon where the dot goes. */
 .live-lead { display: inline-flex; align-items: center; }
