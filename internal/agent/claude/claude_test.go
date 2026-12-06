@@ -540,3 +540,25 @@ func TestARunWithAUIInvalidateLineAnswersOnlyTheWords(t *testing.T) {
 		t.Fatalf("texts = %q", texts)
 	}
 }
+
+// A compaction says itself in a compact_boundary line: the session's size
+// before and, when the CLI says it, after; the result that follows
+// reports the size after, not the last call's before it.
+func TestACompactBoundaryIsReadWithItsSizes(t *testing.T) {
+	p := &parser{}
+	p.Line(`{"type":"assistant","session_id":"s","message":{"content":[{"type":"text","text":"hi"}],"usage":{"input_tokens":10,"cache_read_input_tokens":90000,"output_tokens":5}}}`)
+	evs, _ := p.Line(`{"type":"system","subtype":"compact_boundary","session_id":"s","compact_metadata":{"trigger":"manual","pre_tokens":90015,"post_tokens":7000}}`)
+	if len(evs) != 1 || evs[0].Kind != agent.KindCompact || evs[0].Context != 90015 || evs[0].After != 7000 || evs[0].Text != "manual" {
+		t.Fatalf("%+v", evs)
+	}
+	evs, done := p.Line(`{"type":"result","subtype":"success","session_id":"s","result":"","total_cost_usd":0}`)
+	if !done || evs[len(evs)-1].Kind != agent.KindResult || evs[len(evs)-1].Context != 7000 {
+		t.Fatalf("%+v", evs)
+	}
+	// An older CLI says the size before only.
+	p = &parser{}
+	evs, _ = p.Line(`{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":5000}}`)
+	if evs[0].Context != 5000 || evs[0].After != 0 {
+		t.Fatalf("%+v", evs)
+	}
+}

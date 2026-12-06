@@ -64,6 +64,23 @@ type Turn struct {
 	// behind it read now («Enviar ahora»): what it said is kept, and it is
 	// not an error.
 	Interrupted bool `json:"interrupted,omitempty"`
+	// Command is set on the operator's side of a turn that was not a
+	// message but a command the panel gave: CommandCompact.
+	Command string `json:"command,omitempty"`
+	// Compact is what a compaction did, on the agent's side of its turn.
+	Compact *Compaction `json:"compact,omitempty"`
+}
+
+// CommandCompact is a turn that compacted the agent's session.
+const CommandCompact = "compact"
+
+// Compaction is the session before and after a compaction, in tokens, and
+// how long it took. After is 0 when the agent did not say.
+type Compaction struct {
+	Before  int     `json:"before"`
+	After   int     `json:"after,omitempty"`
+	Window  int     `json:"window,omitempty"`
+	Seconds float64 `json:"seconds"`
 }
 
 // Thread is one subagent's part of a turn.
@@ -189,9 +206,21 @@ type Conversation struct {
 	// failed the turn. SessionID stays as the last agent's, for what
 	// reads it.
 	Sessions map[string]string `json:"sessions,omitempty"`
-	Turns    []Turn            `json:"turns"`
+	// Pinned is a favourite: listed first, and kept when every
+	// conversation of the site (or of the node) is deleted at once.
+	Pinned bool `json:"pinned,omitempty"`
+	// Cleared is when the conversation was last emptied (Clear): one
+	// emptied on purpose stays listed with no message, unlike a new one.
+	Cleared time.Time `json:"cleared,omitzero"`
+	// Context is the agent's session size at the end of the last turn,
+	// in tokens, and Window its model's window, when the agent said.
+	Context int    `json:"context,omitempty"`
+	Window  int    `json:"window,omitempty"`
+	Turns   []Turn `json:"turns"`
 	// Running is not stored: it is filled by History from the manager.
 	Running bool `json:"running,omitempty"`
+	// Compacting says the running turn is a compaction; not stored either.
+	Compacting bool `json:"compacting,omitempty"`
 	// Live is the running turn so far, filled by History too.
 	Live []Live `json:"live,omitempty"`
 	// Queued are the messages waiting for the running turn to end, in the
@@ -300,6 +329,10 @@ type running struct {
 	// opens later, on another device) sees the turn where it is and not
 	// an empty bubble until it ends.
 	live []Live
+	// compact is a compaction turn; before and window the session's size
+	// as the last turn left it, what the panel shows while it runs.
+	compact        bool
+	before, window int
 }
 
 // Live is one progress event of a running turn, as the stream sent it.
@@ -667,6 +700,7 @@ func (m *Manager) History(domain string) (Conversation, error) {
 	m.mu.Lock()
 	if r, ok := m.running[domain]; ok {
 		c.Running = true
+		c.Compacting = r.compact
 		c.Live = append([]Live(nil), r.live...)
 		c.Queued = append([]Queued(nil), r.queued...)
 	}
@@ -687,7 +721,7 @@ func (m *Manager) load(name string) Conversation {
 }
 
 func (m *Manager) save(c Conversation) error {
-	c.Running = false
+	c.Running, c.Compacting = false, false
 	return fsx.WriteJSON(m.file(Name(c.Domain, c.ID)), c, 0o600)
 }
 
@@ -792,6 +826,9 @@ type SendOptions struct {
 	// after the defaults are settled, so a default the user may not use
 	// is refused or swapped too, and with the provider's models here.
 	Allow func(provider, model string, known []string) (string, error)
+	// Compact runs the provider's compaction (agent.Compacter) on the
+	// session instead of a message: text is ignored.
+	Compact bool
 }
 
 // ErrQueued says the message was kept for when the running turn ends.
@@ -800,6 +837,9 @@ var ErrQueued = errors.New("queued: it is sent when the running turn ends")
 // SendWith is Send with options.
 func (m *Manager) SendWith(name, text string, o SendOptions) (string, error) {
 	text = strings.TrimSpace(text)
+	if o.Compact {
+		text = CommandCompact
+	}
 	if text == "" {
 		return "", errors.New("empty message")
 	}
@@ -862,13 +902,24 @@ func (m *Manager) SendWith(name, text string, o SendOptions) (string, error) {
 	if ok, why := provider.Available(); !ok {
 		return "", fmt.Errorf("%s: %s", s.Provider, why)
 	}
+	compactPrompt := ""
+	if o.Compact {
+		cp, ok := provider.(agent.Compacter)
+		if !ok {
+			return "", fmt.Errorf("%w: %s cannot compact a session", ErrNoCompact, s.Provider)
+		}
+		if session, _ := sessionFor(c, s.Provider); session == "" {
+			return "", fmt.Errorf("%w: the conversation has no %s session yet", ErrNoCompact, s.Provider)
+		}
+		compactPrompt = cp.CompactPrompt()
+	}
 	if err := m.opts.Ledger.Allow(domain, s.Cap, time.Now()); err != nil {
 		m.emit("agent.cost_cap", name, "warn", err.Error(), map[string]any{"cap": s.Cap})
 		return "", err
 	}
 	m.mu.Lock()
 	if r, busy := m.running[name]; busy {
-		if o.Queue {
+		if o.Queue && !o.Compact {
 			r.queued = append(r.queued, Queued{Text: text, At: time.Now()})
 			if model != "" {
 				r.queuedModel = model
@@ -902,7 +953,7 @@ func (m *Manager) SendWith(name, text string, o SendOptions) (string, error) {
 	// ended on its own without a result.
 	started := time.Now()
 	ctx, cancel, deadline := withLimit(started)
-	m.running[name] = &running{turnID: turnID, provider: s.Provider, origin: c.Origin, model: model, started: started, deadline: deadline, cancel: cancel, done: make(chan struct{})}
+	m.running[name] = &running{turnID: turnID, provider: s.Provider, origin: c.Origin, model: model, started: started, deadline: deadline, cancel: cancel, done: make(chan struct{}), compact: o.Compact, before: c.Context, window: c.Window}
 	m.mu.Unlock()
 
 	fail := func(err error) (string, error) {
@@ -929,10 +980,14 @@ func (m *Manager) SendWith(name, text string, o SendOptions) (string, error) {
 	}
 	session, catchUp := sessionFor(c, s.Provider)
 	c.Provider, c.Model = s.Provider, model
-	if c.Title == "" {
+	if c.Title == "" && !o.Compact {
 		c.Title = TitleOf(text)
 	}
-	c.Turns = append(c.Turns, Turn{ID: turnID, Role: "user", Text: text, At: time.Now()})
+	ut := Turn{ID: turnID, Role: "user", Text: text, At: time.Now()}
+	if o.Compact {
+		ut.Command = CommandCompact
+	}
+	c.Turns = append(c.Turns, ut)
 	if err := m.save(c); err != nil {
 		return fail(err)
 	}
@@ -943,6 +998,11 @@ func (m *Manager) SendWith(name, text string, o SendOptions) (string, error) {
 	}
 	var system string
 	prompt, lend := m.attach(name, turnID, catchUp+o.Note+text)
+	if o.Compact {
+		// The command alone: a word before it and the CLI would take it
+		// as a message. Attachments wait for the next message.
+		prompt, lend = compactPrompt, ""
+	}
 	req := agent.Request{
 		Workdir:   s.Workdir,
 		Prompt:    prompt,
@@ -1077,6 +1137,11 @@ func (m *Manager) SendWith(name, text string, o SendOptions) (string, error) {
 		}
 		return provider.Start(ctx, r)
 	}
+	if o.Compact {
+		// A compaction says nothing and does nothing the retry looks
+		// for: run again, it would compact twice.
+		again = nil
+	}
 	go m.follow(name, turnID, s, run, cancel, again)
 	return turnID, nil
 }
@@ -1118,10 +1183,12 @@ func (m *Manager) follow(name, turnID string, s Settings, run agent.Run, cancel 
 	defer cancel()
 	domain, _ := split(name)
 	origin, model := "", s.Model
-	var deadline time.Time
+	var deadline, started time.Time
+	compacting, before, window := false, 0, 0
 	m.mu.Lock()
 	if r := m.running[name]; r != nil {
-		origin, model, deadline = r.origin, r.model, r.deadline
+		origin, model, deadline, started = r.origin, r.model, r.deadline, r.started
+		compacting, before, window = r.compact, r.before, r.window
 	}
 	m.mu.Unlock()
 	var all []agent.Event
@@ -1155,6 +1222,9 @@ func (m *Manager) follow(name, turnID string, s Settings, run agent.Run, cancel 
 		return &threads[len(threads)-1]
 	}
 	var steps []Step
+	// compacted is what a compaction said of itself, on its turn or on
+	// one the CLI compacted by itself on the way.
+	var compacted *Compaction
 	// Where each tool call is, so its answer (and a subagent's state) is
 	// put on it: by thread ("" is the main one) and index. Pointers into
 	// a slice that grows would go stale.
@@ -1267,6 +1337,10 @@ func (m *Manager) follow(name, turnID string, s Settings, run agent.Run, cancel 
 				continue
 			case agent.KindLimits:
 				m.opts.Usage.Record(s.Provider, "", "turn", ev.Limits)
+				continue
+			case agent.KindCompact:
+				compacted = &Compaction{Before: ev.Context, After: ev.After}
+				m.progress("agent.compact", name, "", map[string]any{"turn_id": turnID, "before": ev.Context, "after": ev.After, "trigger": ev.Text})
 				continue
 			case agent.KindAgentStatus:
 				tu := toolOf(ev.ToolID)
@@ -1397,6 +1471,35 @@ func (m *Manager) follow(name, turnID string, s Settings, run agent.Run, cancel 
 		c.Sessions[s.Provider] = sessionID
 	}
 	turn := Turn{ID: turnID, Role: "assistant", Text: text.String(), Cost: cost, At: time.Now(), SessionID: sessionID, Provider: s.Provider, Tools: tools, Questions: questions, Threads: threads, Steps: steps, Interrupted: interrupted}
+	if compacting && errText == "" && compacted == nil {
+		// The command ran and the CLI said nothing of it: what is known
+		// is the size before, and the result's after.
+		compacted = &Compaction{Before: before}
+	}
+	if compacted != nil {
+		if compacted.Before == 0 {
+			compacted.Before = before
+		}
+		if compacted.After == 0 && compacting {
+			compacted.After = ctxUsed
+		}
+		compacted.Window = max(ctxWindow, window)
+		if !started.IsZero() {
+			compacted.Seconds = time.Since(started).Round(100 * time.Millisecond).Seconds()
+		}
+		turn.Compact = compacted
+		if compacted.After > 0 {
+			ctxUsed = compacted.After
+		} else if compacting {
+			ctxUsed = 0
+		}
+	}
+	if ctxUsed > 0 || compacted != nil {
+		c.Context = ctxUsed
+	}
+	if ctxWindow > 0 {
+		c.Window = ctxWindow
+	}
 	if errText != "" {
 		turn.Role = "error"
 		if turn.Text == "" {
@@ -1438,7 +1541,11 @@ func (m *Manager) follow(name, turnID string, s Settings, run agent.Run, cancel 
 		m.emit("agent.error", name, "error", errText, map[string]any{"turn_id": turnID, "cost": cost, "origin": c.Origin})
 		return
 	}
-	m.emit("agent.done", name, "", "", map[string]any{"turn_id": turnID, "cost": cost, "session_id": sessionID, "text": text.String(), "tools": len(tools), "origin": c.Origin, "context": ctxUsed, "window": ctxWindow})
+	done := map[string]any{"turn_id": turnID, "cost": cost, "session_id": sessionID, "text": text.String(), "tools": len(tools), "origin": c.Origin, "context": ctxUsed, "window": ctxWindow}
+	if turn.Compact != nil {
+		done["compact"] = turn.Compact
+	}
+	m.emit("agent.done", name, "", "", done)
 }
 
 func (m *Manager) emit(typ, domain, level, msg string, data map[string]any) {
