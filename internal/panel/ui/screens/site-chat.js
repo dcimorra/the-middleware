@@ -1068,7 +1068,7 @@ export function chatTab(domain) {
     else if (c && c.after) what = t("chat.compactedFromTo", { before: fmtTok(c.before), after: fmtTok(c.after), pct: Math.round((1 - c.after / c.before) * 100) });
     else if (c && c.before) what = t("chat.compactedFrom", { before: fmtTok(c.before) });
     const el = h("div", { class: "chat-compact-line" + (live ? " live" : "") + (res && res.role === "error" ? " bad" : "") },
-      h("span", { class: "rule" }), h("span", { class: "chat-compact-pill" }, icon("shrink", { size: 14 }), h("span", null, what), c && c.seconds ? h("span", { class: "muted" }, " · " + fmtSecs(c.seconds)) : null), h("span", { class: "rule" }));
+      h("span", { class: "rule" }), h("span", { class: "chat-compact-pill" }, icon("shrink", { size: 14 }), h("span", { class: "txt" }, what, c && c.seconds ? h("span", { class: "muted" }, " · " + fmtSecs(c.seconds)) : null)), h("span", { class: "rule" }));
     if (res && res.role === "error" && res.text) el.title = res.text;
     return el;
   }
