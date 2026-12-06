@@ -42,9 +42,10 @@ binary and restarts nothing. `maintenance.run` takes one boolean (clean,
 or only measure) and a journal size from 50 to 100000 MB: what runs is the
 helper's own binary's `maintenance system` for the root the installed unit
 names, in a transient unit, and what it removes is its own closed list
-(the journal by `journalctl --vacuum-size`, the package cache, rotated
-logs in `/var/log` past a week, core dumps, docker's untagged images and
-old build cache), never a path the caller gives; it reads the whole disk
+(the journal by `journalctl --vacuum-size`, the package cache and the
+packages apt marks as no longer needed, disabled snap revisions, rotated
+logs in `/var/log` past a week, core dumps, the users' npm, pip, go and
+yarn caches, docker's untagged images and old build cache), never a path the caller gives; it reads the whole disk
 to measure it and reports sizes and paths, not contents. The AI that may
 look at that report is never given root. `update.install` takes a release's name and nothing else: it
 downloads that release from this repository only, checks the published

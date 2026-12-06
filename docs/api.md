@@ -542,20 +542,29 @@ the agents' scratch folders in `data/agents/config/<domain>/<cli>/`
 (`file-history`, `debug`, `shell-snapshots`, `todos`, `paste-cache`,
 `session-env`, `log`; never `projects/` or `sessions/`, the sessions a
 conversation resumes) and the download caches of the sites' agent homes
-(`.npm/_cacache`, `.cache/pip`, `.cache/go-build`), removes the sites' access log
+(`.npm/_cacache`, `.cache/pip`, `.cache/go-build`), removes the agents'
+session transcripts (`projects/`, `sessions/`) that no conversation in
+`data/chat`, `data/autopilot` or `data/crew` names and that were not
+written for 14 days (none at all when one of those files cannot be read),
+removes the sites' access log
 archives older than `access_days` only when it is set (0, the default,
 keeps them all: who called may have to be handed over), and docker's
 untagged images and week-old build cache. With `system` it also runs, as
 root through the helper's `maintenance.run`, `journalctl
---vacuum-size=<journal_mb>M` (500), the package manager's clean, the
-rotated logs of `/var/log` older than 7 days and core dumps older than 3
-(the docker cleanup moves there), and measures the whole disk as root;
+--vacuum-size=<journal_mb>M` (500), the package manager's clean and, with
+apt, `apt-get autoremove --purge` (old kernels), the disabled snap
+revisions, the rotated logs of `/var/log` older than 7 days, core dumps and
+`/var/crash` older than 3, the npm, pip, go and yarn caches of root's and
+every user's home (the docker cleanup moves there too), and measures the whole disk as root;
 without it the disk is measured as the service's user. It never removes a
 site's files, data, volumes, backups or conversations. `ai` hands every
 report to the house's AI for automatic work (or the house's own) in the
-house conversation «Disk maintenance», to say where the space is going
-and what to do; it may remove only the installation's caches and
-temporary files and proposes the rest. A run is also started by hand,
+house conversation «Disk maintenance»: it goes into the big folders, finds
+out what each thing is and deletes what is obsolete or disposable, under
+hard rules (nothing of a site: folder, data, archive, docker objects with
+the `middleware.site` label; nothing of the house's settings or state;
+nothing a conversation resumes), and proposes what it is unsure of and
+what needs root, with the command. A run is also started by hand,
 `POST /maintenance/run` or `middleware maintenance run [--ai]`.
 
 `update` is the self-update: `every_minutes` (1 to 10080, an hour when

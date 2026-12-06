@@ -35,6 +35,7 @@ const (
 	SkipDockerDown = "docker_down"
 	SkipNoJournal  = "no_journal"
 	SkipNoPackages = "no_package_manager"
+	SkipNoSnap     = "no_snap"
 )
 
 // measured runs fn and fills the step's Freed from the disks of paths.
