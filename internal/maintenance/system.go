@@ -51,7 +51,7 @@ type SystemOptions struct {
 // places are where a full disk usually is, under Base.
 var places = []string{
 	"var/log", "var/log/journal", "var/lib/docker", "var/lib/containerd",
-	"var/cache", "var/cache/apt", "var/lib/snapd", "var/tmp", "tmp",
+	"var/cache", "var/cache/apt", "var/lib/snapd", "var/tmp", "tmp", "boot", "usr/lib/modules", "var/crash",
 	"home", "root", "opt", "usr", "snap", "var/lib/systemd/coredump",
 }
 
@@ -62,7 +62,10 @@ func runReal(ctx context.Context, name string, args ...string) (string, error) {
 	}
 	c, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	b, err := exec.CommandContext(c, bin, args...).CombinedOutput()
+	cmd := exec.CommandContext(c, bin, args...)
+	// apt asks nothing of a run nobody watches.
+	cmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
+	b, err := cmd.CombinedOutput()
 	return string(b), err
 }
 
@@ -110,6 +113,17 @@ func System(ctx context.Context, o SystemOptions) SystemReport {
 					s.Detail = strings.Join(c, " ")
 					if err != nil {
 						s.Error = err.Error() + ": " + lastLine(out)
+						return
+					}
+					// The packages nothing needs any more, old kernels
+					// first: on a small disk each is a few hundred MB
+					// in /boot and /usr/lib/modules.
+					if c[0] == "apt-get" {
+						if out, err := o.Run(ctx, "apt-get", "-y", "--purge", "autoremove"); err != nil {
+							s.Error = "apt-get autoremove: " + err.Error() + ": " + lastLine(out)
+						} else {
+							s.Detail += "; apt-get autoremove --purge"
+						}
 					}
 					return
 				}
@@ -119,7 +133,33 @@ func System(ctx context.Context, o SystemOptions) SystemReport {
 				s.Removed = pruneOld(at("var/log"), rotatedLog, 7*24*time.Hour, o.Now(), at("var/log/journal"))
 			}),
 			measured("core_dumps", disks, func(s *Step) {
-				s.Removed = pruneOld(at("var/lib/systemd/coredump"), nil, 3*24*time.Hour, o.Now(), "")
+				s.Removed = pruneOld(at("var/lib/systemd/coredump"), nil, 3*24*time.Hour, o.Now(), "") +
+					pruneOld(at("var/crash"), nil, 3*24*time.Hour, o.Now(), "")
+			}),
+			measured("snaps", disks, func(s *Step) {
+				out, err := o.Run(ctx, "snap", "list", "--all")
+				if errors.Is(err, errMissing) {
+					s.Skipped = SkipNoSnap
+					return
+				}
+				if err != nil {
+					s.Error = err.Error() + ": " + lastLine(out)
+					return
+				}
+				// The revisions snapd keeps beside the one in use, two
+				// by default, each the size of the whole snap.
+				for _, l := range strings.Split(out, "\n") {
+					f := strings.Fields(l)
+					if len(f) < 3 || !strings.Contains(l, "disabled") {
+						continue
+					}
+					if _, err := o.Run(ctx, "snap", "remove", f[0], "--revision="+f[2]); err == nil {
+						s.Removed++
+					}
+				}
+			}),
+			measured("user_caches", disks, func(s *Step) {
+				s.Removed = removeUserCaches(at("root"), at("home"))
 			}),
 			measured("docker", disks, func(s *Step) {
 				if _, err := o.Run(ctx, "docker", "version", "--format", "{{.Server.Version}}"); errors.Is(err, errMissing) {
@@ -164,6 +204,33 @@ func System(ctx context.Context, o SystemOptions) SystemReport {
 	r.Top, _, r.Unreadable = Survey(o.Base, 3, 25)
 	r.Finished = o.Now()
 	return r
+}
+
+// userCaches are the download caches in the users' homes: npm's, pip's,
+// go's and yarn's, which their tools fill and never empty. Nothing else
+// of a home.
+var userCaches = []string{".npm/_cacache", ".cache/pip", ".cache/go-build", ".cache/yarn"}
+
+// removeUserCaches empties them in root's home and every home under home.
+func removeUserCaches(rootHome, home string) int {
+	homes := []string{rootHome}
+	if ents, err := os.ReadDir(home); err == nil {
+		for _, e := range ents {
+			if e.IsDir() {
+				homes = append(homes, filepath.Join(home, e.Name()))
+			}
+		}
+	}
+	n := 0
+	for _, h := range homes {
+		for _, c := range userCaches {
+			p := filepath.Join(h, c)
+			if fi, err := os.Lstat(p); err == nil && fi.IsDir() && os.RemoveAll(p) == nil {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // rotatedLog is a log the system's logrotate already turned over:

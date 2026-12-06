@@ -2916,7 +2916,7 @@
   "chat.secs": "{n} s",
   "chat.mins": "{m} min {s} s",
   "maint.title": "Mantenimiento del disco",
-  "maint.hint": "Libera espacio de este nodo y dice dónde se va: días viejos del diario de eventos, copias de logs, cachés de npm, imágenes de docker que nada usa y, con el sistema activado, el journal, la caché de paquetes, logs rotados de /var/log y volcados de memoria. Nunca toca archivos, datos, volúmenes ni backups de los sitios.",
+  "maint.hint": "Libera espacio de este nodo por sí solo: días viejos del diario de eventos, copias de logs, cachés de npm, pip y go, archivos de trabajo y sesiones huérfanas de los agentes, imágenes de docker que nada usa y, con el sistema activado, el journal, paquetes y kernels que sobran, revisiones viejas de snap, logs rotados de /var/log, volcados de memoria y cachés de los usuarios. Nunca toca nada de los sitios (carpetas, datos, contenedores, volúmenes, backups, archivados) ni los ajustes de la casa.",
   "maint.never": "Todavía no se ha ejecutado en este nodo.",
   "maint.running": "En marcha…",
   "maint.freed": "{size} liberados",
@@ -2959,9 +2959,9 @@
   "maint.at": "Hora",
   "maint.atHint": "Hora local de la máquina.",
   "maint.system": "Limpiar también el sistema como root",
-  "maint.systemHint": "A través del helper: vacía el journal hasta el tamaño indicado, limpia la caché de paquetes, borra logs ya rotados de /var/log con más de 7 días y volcados de memoria con más de 3, y poda docker. Además mide todo el disco como root, para que la IA vea también lo que el usuario del servicio no puede leer. La IA nunca recibe root: propone y tú decides.",
+  "maint.systemHint": "A través del helper: vacía el journal hasta el tamaño indicado, limpia la caché de paquetes y quita los paquetes y kernels que ya nada necesita (apt autoremove), borra las revisiones de snap desactivadas, los logs ya rotados de /var/log con más de 7 días, los volcados de memoria con más de 3 y las cachés de npm, pip, go y yarn de los usuarios, y poda docker. Además mide todo el disco como root. La IA nunca recibe root: lo que necesita root te lo propone con el comando exacto.",
   "maint.aiAlways": "Analizar con IA en cada ejecución",
-  "maint.aiHint": "Usa la IA para trabajos automáticos (Ajustes) o, si no hay, la de la casa. Su respuesta aparece aquí y en una conversación de la casa, «Disk maintenance».",
+  "maint.aiHint": "La IA (la de trabajos automáticos o, si no hay, la de la casa) entra en las carpetas grandes, averigua qué es cada cosa y borra lo obsoleto o desechable. Nunca toca nada de un sitio (carpetas, datos, contenedores, imágenes, volúmenes, archivados), ni los ajustes de la casa, ni las sesiones que retoman las conversaciones; lo dudoso y lo que requiere root te lo propone. Su informe aparece aquí y en la conversación de la casa «Disk maintenance».",
   "maint.aiNone": "No hay IA disponible en este nodo.",
   "maint.eventsDays": "Días del diario de eventos",
   "maint.eventsDaysHint": "Se borran los días más antiguos.",
@@ -2977,5 +2977,9 @@
   "system.sections": "Secciones de Sistema",
   "system.section.now": "Ahora",
   "system.section.disk": "Disco",
-  "maint.step.agent_files": "Archivos de trabajo de los agentes"
+  "maint.step.agent_files": "Archivos de trabajo de los agentes",
+  "maint.step.agent_sessions": "Sesiones de agentes sin conversación",
+  "maint.step.sys_snaps": "Revisiones antiguas de snap",
+  "maint.step.sys_user_caches": "Cachés de los usuarios",
+  "maint.skip.no_snap": "no hay snap"
 }

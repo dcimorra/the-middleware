@@ -2916,7 +2916,7 @@
   "chat.secs": "{n} s",
   "chat.mins": "{m} min {s} s",
   "maint.title": "Disk maintenance",
-  "maint.hint": "Frees space on this node and says where it goes: old days of the events journal, copies of logs, npm caches, docker images nothing uses and, with the system switched on, the journal, the package cache, rotated logs in /var/log and core dumps. It never touches a site's files, data, volumes or backups.",
+  "maint.hint": "Frees space on this node by itself: old days of the events journal, copies of logs, npm, pip and go caches, the agents' scratch files and orphaned sessions, docker images nothing uses and, with the system switched on, the journal, packages and kernels nothing needs, old snap revisions, rotated logs in /var/log, core dumps and the users' caches. It never touches anything of a site (folders, data, containers, volumes, backups, archives) nor the house's settings.",
   "maint.never": "It has not run on this node yet.",
   "maint.running": "Running…",
   "maint.freed": "{size} freed",
@@ -2959,9 +2959,9 @@
   "maint.at": "Time",
   "maint.atHint": "The machine's local time.",
   "maint.system": "Also clean the system as root",
-  "maint.systemHint": "Through the helper: vacuums the journal down to the size below, cleans the package cache, removes logs in /var/log rotated more than 7 days ago and core dumps older than 3, and prunes docker. It also measures the whole disk as root, so the AI sees what the service's user cannot read. The AI is never given root: it proposes and you decide.",
+  "maint.systemHint": "Through the helper: vacuums the journal down to the size below, cleans the package cache and removes the packages and kernels nothing needs (apt autoremove), removes disabled snap revisions, logs in /var/log rotated more than 7 days ago, core dumps older than 3 and the users' npm, pip, go and yarn caches, and prunes docker. It also measures the whole disk as root. The AI is never given root: what needs it, it proposes with the exact command.",
   "maint.aiAlways": "Analyse with AI on every run",
-  "maint.aiHint": "Uses the AI for automatic work (Settings) or, without one, the house's. Its answer shows here and in a house conversation, «Disk maintenance».",
+  "maint.aiHint": "The AI (the one for automatic work or, without one, the house's) goes into the big folders, finds out what each thing is and deletes what is obsolete or disposable. It never touches anything of a site (folders, data, containers, images, volumes, archives), the house's settings, or the sessions conversations resume; what it is unsure of and what needs root, it proposes. Its report shows here and in the house conversation «Disk maintenance».",
   "maint.aiNone": "No AI is available on this node.",
   "maint.eventsDays": "Days of the events journal",
   "maint.eventsDaysHint": "Older days are removed.",
@@ -2977,5 +2977,9 @@
   "system.sections": "System sections",
   "system.section.now": "Now",
   "system.section.disk": "Disk",
-  "maint.step.agent_files": "Agents' scratch files"
+  "maint.step.agent_files": "Agents' scratch files",
+  "maint.step.agent_sessions": "Agents' sessions no conversation names",
+  "maint.step.sys_snaps": "Old snap revisions",
+  "maint.step.sys_user_caches": "Users' caches",
+  "maint.skip.no_snap": "no snap"
 }

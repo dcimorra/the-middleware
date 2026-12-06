@@ -116,6 +116,11 @@ func (r *ran) run(_ context.Context, name string, args ...string) (string, error
 		return "Vacuuming done, freed 1.0G of archived journals from /var/log/journal.\n", nil
 	case "apt-get":
 		return "", nil
+	case "snap":
+		if len(args) > 0 && args[0] == "list" {
+			return "Name  Version  Rev  Tracking  Publisher  Notes\ncore  16  100  latest/stable  canonical  core,disabled\ncore  16  101  latest/stable  canonical  core\nlxd  5  20  latest/stable  canonical  disabled\n", nil
+		}
+		return "", nil
 	case "docker":
 		return "Total reclaimed space: 0B\n", nil
 	}
@@ -140,6 +145,10 @@ func TestTheSystemSideCleansItsListAndMeasures(t *testing.T) {
 	write(t, at("var/lib/systemd/coredump/core.x.1"), 10, old)
 	write(t, at("var/lib/systemd/coredump/core.y.2"), 10, now)
 	write(t, at("var/lib/docker/overlay2/big"), 3<<20, time.Time{})
+	write(t, at("root/.npm/_cacache/x"), 10, now)
+	write(t, at("home/ubuntu/.cache/pip/y"), 10, now)
+	write(t, at("home/ubuntu/.cache/ms-playwright/z"), 10, now)
+	write(t, at("home/ubuntu/notes.txt"), 10, old)
 	secret := filepath.Join(t.TempDir(), "secret.1")
 	write(t, secret, 10, old)
 	os.Symlink(secret, at("var/log/link.1"))
@@ -147,7 +156,7 @@ func TestTheSystemSideCleansItsListAndMeasures(t *testing.T) {
 	r := &ran{}
 	rep := System(context.Background(), SystemOptions{Base: base, Clean: true, JournalMB: 300, Run: r.run, Root: at("srv/middleware")})
 	joined := strings.Join(r.lines, "\n")
-	for _, want := range []string{"journalctl --vacuum-size=300M", "apt-get clean", "docker image prune --force", "docker builder prune --force --filter until=168h"} {
+	for _, want := range []string{"journalctl --vacuum-size=300M", "apt-get clean", "apt-get -y --purge autoremove", "snap remove core --revision=100", "snap remove lxd --revision=20", "docker image prune --force", "docker builder prune --force --filter until=168h"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("%q was not run:\n%s", want, joined)
 		}
@@ -168,7 +177,15 @@ func TestTheSystemSideCleansItsListAndMeasures(t *testing.T) {
 	for _, s := range rep.Steps {
 		steps[s.Name] = s
 	}
-	if steps["system_logs"].Removed != 3 || steps["core_dumps"].Removed != 1 || !strings.Contains(steps["journal"].Detail, "freed 1.0G") || steps["packages"].Detail != "apt-get clean" {
+	if strings.Contains(joined, "revision=101") {
+		t.Fatal("the snap revision in use was removed")
+	}
+	for path, want := range map[string]bool{"root/.npm/_cacache": false, "home/ubuntu/.cache/pip": false, "home/ubuntu/.cache/ms-playwright/z": true, "home/ubuntu/notes.txt": true} {
+		if exists(at(path)) != want {
+			t.Errorf("%s: want kept=%v", path, want)
+		}
+	}
+	if steps["system_logs"].Removed != 3 || steps["core_dumps"].Removed != 1 || !strings.Contains(steps["journal"].Detail, "freed 1.0G") || steps["packages"].Detail != "apt-get clean; apt-get autoremove --purge" || steps["snaps"].Removed != 2 || steps["user_caches"].Removed != 2 {
 		t.Fatalf("steps: %+v", rep.Steps)
 	}
 	if len(rep.Top) == 0 || !strings.HasSuffix(rep.Top[0].Path, "var") || rep.Top[0].Bytes < 3<<20 {
@@ -352,7 +369,7 @@ func TestTheAIGetsTheReportAndItsAnswerIsKept(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	for _, want := range []string{"where the disk space is going", "Never remove a site's files", "events:"} {
+	for _, want := range []string{"where the disk space is going", "investigate and clean", "Nothing of a site, ever", "label middleware.site", "data/settings.json", "projects/ and sessions/", "events:"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("the prompt lacks %q", want)
 		}
@@ -398,6 +415,54 @@ func TestAgentScratchGoesAndSessionsStay(t *testing.T) {
 	} {
 		if exists(path) != want {
 			t.Errorf("%s: want kept=%v", path, want)
+		}
+	}
+}
+
+// A transcript no conversation names, old enough, goes; one a
+// conversation names stays however old, since its next turn resumes it.
+func TestOnlyTranscriptsNoConversationNamesGo(t *testing.T) {
+	root := t.TempDir()
+	now := time.Now()
+	old := now.AddDate(0, 0, -30)
+	named := "11111111-2222-3333-4444-555555555555"
+	orphan := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+	fresh := "99999999-8888-7777-6666-555555555555"
+	crewID := "12121212-3434-5656-7878-909090909090"
+	write(t, filepath.Join(root, "data", "chat", "shop.example.json"), 10, time.Time{})
+	os.WriteFile(filepath.Join(root, "data", "chat", "shop.example.json"), []byte(`{"turns":[{"session_id":"`+named+`"}]}`), 0o644)
+	write(t, filepath.Join(root, "data", "crew", "x", "state.json"), 10, time.Time{})
+	os.WriteFile(filepath.Join(root, "data", "crew", "x", "state.json"), []byte(`{"session":"`+crewID+`"}`), 0o644)
+	cl := filepath.Join(root, "data", "agents", "config", "shop.example", "claude", "projects", "-srv-sites-shop")
+	write(t, filepath.Join(cl, named+".jsonl"), 10, old)
+	write(t, filepath.Join(cl, orphan+".jsonl"), 10, old)
+	write(t, filepath.Join(cl, orphan, "subagents", "a.jsonl"), 10, old)
+	os.Chtimes(filepath.Join(cl, orphan), old, old)
+	write(t, filepath.Join(cl, fresh+".jsonl"), 10, now)
+	write(t, filepath.Join(cl, crewID+".jsonl"), 10, old)
+	write(t, filepath.Join(cl, "notes.md"), 10, old)
+	cx := filepath.Join(root, "data", "agents", "config", "shop.example", "codex", "sessions", "2026", "11", "01")
+	write(t, filepath.Join(cx, "rollout-2026-11-01T10-00-00-"+orphan+".jsonl"), 10, old)
+	write(t, filepath.Join(cx, "rollout-2026-11-01T10-00-00-"+named+".jsonl"), 10, old)
+	if n := PruneSessions(root, 14, now); n != 3 {
+		t.Fatalf("removed %d, want 3", n)
+	}
+	for path, want := range map[string]bool{
+		filepath.Join(cl, named+".jsonl"): true, filepath.Join(cl, orphan+".jsonl"): false, filepath.Join(cl, orphan): false,
+		filepath.Join(cl, fresh+".jsonl"): true, filepath.Join(cl, crewID+".jsonl"): true, filepath.Join(cl, "notes.md"): true,
+		filepath.Join(cx, "rollout-2026-11-01T10-00-00-"+orphan+".jsonl"): false, filepath.Join(cx, "rollout-2026-11-01T10-00-00-"+named+".jsonl"): true,
+	} {
+		if exists(path) != want {
+			t.Errorf("%s: want kept=%v", path, want)
+		}
+	}
+	// A conversation folder that cannot be read: nothing goes.
+	write(t, filepath.Join(cl, "cccccccc-bbbb-cccc-dddd-eeeeeeeeeeee.jsonl"), 10, old)
+	os.MkdirAll(filepath.Join(root, "data", "chat", "locked"), 0o755)
+	os.WriteFile(filepath.Join(root, "data", "chat", "locked", "c.json"), []byte("{}"), 0o000)
+	if os.Geteuid() != 0 {
+		if n := PruneSessions(root, 14, now); n != 0 {
+			t.Fatalf("with a conversation unreadable, %d transcripts went", n)
 		}
 	}
 }
