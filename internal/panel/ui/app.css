@@ -2759,8 +2759,14 @@ a.site-chip:hover { border-color: var(--border-strong); color: var(--text); text
 .multi-row .multi-star { color: var(--warn); display: inline-flex; vertical-align: -2px; margin-right: 6px; }
 .multi-row .multi-star .ico path { fill: currentColor; }
 .chat-compact-line { display: flex; align-items: center; gap: 10px; margin: 18px 0; color: var(--text-2); font-size: 12.5px; }
-.chat-compact-line .rule { flex: 1; height: 1px; background: var(--border); }
-.chat-compact-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); white-space: nowrap; }
+.chat-compact-line .rule { flex: 1 1 12px; min-width: 12px; height: 1px; background: var(--border); }
+/* The pill wraps instead of holding its line whole: on a phone "from
+   198,250 tokens to 6,398 (−97%) · 1 min 03 s" is wider than the screen,
+   and nowrap pushed the whole chat sideways into a horizontal scroll. */
+.chat-compact-pill { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--border); line-height: 1.45; }
+.chat-compact-pill .ico { flex: none; }
+.chat-compact-pill .txt { min-width: 0; overflow-wrap: anywhere; }
+.chat-compact-pill .muted { white-space: nowrap; }
 .chat-compact-pill .ico { color: var(--accent); }
 .chat-compact-line.live .chat-compact-pill { border-color: var(--accent); color: var(--accent); }
 .chat-compact-line.live .chat-compact-pill .ico { animation: pulse 1.2s ease-in-out infinite; }
