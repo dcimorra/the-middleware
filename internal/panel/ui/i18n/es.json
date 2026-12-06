@@ -2976,5 +2976,6 @@
   "maint.step.caches": "Cachés de npm",
   "system.sections": "Secciones de Sistema",
   "system.section.now": "Ahora",
-  "system.section.disk": "Disco"
+  "system.section.disk": "Disco",
+  "maint.step.agent_files": "Archivos de trabajo de los agentes"
 }

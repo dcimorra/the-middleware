@@ -537,7 +537,12 @@ back. Each run removes the days of the events journal (`data/events`)
 older than `events_days` (90), rotates the sites' logs over their limit
 and removes copies beyond the three kept, empties the house's npm caches
 (`modules/node/.npm`, `data/audit/.npm`; the agents' CLI installs empty
-theirs after each install too), removes the sites' access log
+theirs after each install too), removes the files older than 14 days of
+the agents' scratch folders in `data/agents/config/<domain>/<cli>/`
+(`file-history`, `debug`, `shell-snapshots`, `todos`, `paste-cache`,
+`session-env`, `log`; never `projects/` or `sessions/`, the sessions a
+conversation resumes) and the download caches of the sites' agent homes
+(`.npm/_cacache`, `.cache/pip`, `.cache/go-build`), removes the sites' access log
 archives older than `access_days` only when it is set (0, the default,
 keeps them all: who called may have to be handed over), and docker's
 untagged images and week-old build cache. With `system` it also runs, as

@@ -359,6 +359,49 @@ func TestTheAIGetsTheReportAndItsAnswerIsKept(t *testing.T) {
 	}
 }
 
+// An agent's scratch folders lose their old files, never the sessions a
+// conversation resumes; the sites' homes lose their download caches,
+// never what else is in .cache.
+func TestAgentScratchGoesAndSessionsStay(t *testing.T) {
+	root := t.TempDir()
+	now := time.Now()
+	old := now.AddDate(0, 0, -30)
+	cfg := filepath.Join(root, "data", "agents", "config", "shop.example", "claude")
+	write(t, filepath.Join(cfg, "file-history", "s1", "a.ts"), 10, old)
+	write(t, filepath.Join(cfg, "file-history", "s2", "b.ts"), 10, now)
+	write(t, filepath.Join(cfg, "debug", "s1.txt"), 10, old)
+	write(t, filepath.Join(cfg, "projects", "p", "s1.jsonl"), 10, old)
+	write(t, filepath.Join(cfg, "settings.json"), 10, old)
+	codex := filepath.Join(root, "data", "agents", "config", "shop.example", "codex")
+	write(t, filepath.Join(codex, "log", "codex-tui.log"), 10, old)
+	write(t, filepath.Join(codex, "sessions", "2026", "r.jsonl"), 10, old)
+	home := filepath.Join(root, "data", "homes", "shop.example")
+	write(t, filepath.Join(home, ".npm", "_cacache", "x"), 10, now)
+	write(t, filepath.Join(home, ".cache", "pip", "y"), 10, now)
+	write(t, filepath.Join(home, ".cache", "ms-playwright", "chrome"), 10, old)
+	write(t, filepath.Join(home, ".npmrc"), 10, old)
+	if n := PruneAgentFiles(root, 14, now); n != 5 {
+		t.Fatalf("removed %d, want 5", n)
+	}
+	for path, want := range map[string]bool{
+		filepath.Join(cfg, "file-history", "s1", "a.ts"):         false,
+		filepath.Join(cfg, "file-history", "s2", "b.ts"):         true,
+		filepath.Join(cfg, "debug", "s1.txt"):                    false,
+		filepath.Join(cfg, "projects", "p", "s1.jsonl"):          true,
+		filepath.Join(cfg, "settings.json"):                      true,
+		filepath.Join(codex, "log", "codex-tui.log"):             false,
+		filepath.Join(codex, "sessions", "2026", "r.jsonl"):      true,
+		filepath.Join(home, ".npm", "_cacache"):                  false,
+		filepath.Join(home, ".cache", "pip"):                     false,
+		filepath.Join(home, ".cache", "ms-playwright", "chrome"): true,
+		filepath.Join(home, ".npmrc"):                            true,
+	} {
+		if exists(path) != want {
+			t.Errorf("%s: want kept=%v", path, want)
+		}
+	}
+}
+
 // Only the last Keep reports stay.
 func TestOnlyTheLastReportsAreKept(t *testing.T) {
 	now := time.Now()

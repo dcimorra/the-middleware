@@ -69,7 +69,7 @@ export function maintenanceCard() {
       top.length ? h("div", null,
         h("h3", { class: "maint-h" }, t(sys.root ? "maint.whereRoot" : "maint.whereUser")),
         usageList(top, top[0].bytes, 10)) : null,
-      (r.house || []).length ? fold(t("maint.house"), fmtBytes(houseTotal), [usageList(r.house, houseTotal, 12)]) : null,
+      (r.house || []).length ? fold(t("maint.house"), fmtBytes(houseTotal), [usageList(r.house, houseTotal, 25)]) : null,
       renderAI(r.ai));
   }
 

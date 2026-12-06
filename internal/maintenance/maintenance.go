@@ -92,6 +92,9 @@ type Options struct {
 	Every time.Duration
 }
 
+// AgentDays is how old an agent's scratch file must be to go.
+const AgentDays = 14
+
 // Keep is how many reports are kept.
 const Keep = 30
 
@@ -297,6 +300,9 @@ func (m *Maintainer) run(r Report, ai bool) {
 	r.Steps = append(r.Steps, measured("caches", disks, func(s *Step) {
 		s.Removed = RemoveCaches(m.opts.Root)
 	}))
+	r.Steps = append(r.Steps, measured("agent_files", disks, func(s *Step) {
+		s.Removed = PruneAgentFiles(m.opts.Root, AgentDays, m.opts.Now())
+	}))
 	if cfg.AccessDays > 0 {
 		r.Steps = append(r.Steps, measured("access_logs", disks, func(s *Step) {
 			s.Removed = PruneAccess(filepath.Join(data, "logs"), cfg.AccessDays, m.opts.Now())
@@ -338,7 +344,9 @@ func (m *Maintainer) run(r Report, ai bool) {
 		sys = System(ctx, SystemOptions{Root: m.opts.Root, Clean: false, Base: m.opts.Base})
 	}
 	r.System = &sys
-	r.House, _, _ = Survey(m.opts.Root, 3, 20)
+	// Six levels: data/agents/config/<domain>/<cli>/<folder> is where a
+	// node's 15 GB were, and three levels only said "data/agents".
+	r.House, _, _ = Survey(m.opts.Root, 6, 40)
 	r.After, _ = DiskOf(m.opts.Root)
 	if d := freeOn(disks...) - before; d > 0 {
 		r.Freed = d
