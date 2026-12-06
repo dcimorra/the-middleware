@@ -2916,7 +2916,7 @@
   "chat.secs": "{n} s",
   "chat.mins": "{m} min {s} s",
   "maint.title": "Disk maintenance",
-  "maint.hint": "Frees space on this node and says where it goes: old days of the events journal, copies of logs, docker images nothing uses and, with the system switched on, the journal, the package cache, rotated logs in /var/log and core dumps. It never touches a site's files, data, volumes or backups.",
+  "maint.hint": "Frees space on this node and says where it goes: old days of the events journal, copies of logs, npm caches, docker images nothing uses and, with the system switched on, the journal, the package cache, rotated logs in /var/log and core dumps. It never touches a site's files, data, volumes or backups.",
   "maint.never": "It has not run on this node yet.",
   "maint.running": "Running…",
   "maint.freed": "{size} freed",
@@ -2972,5 +2972,6 @@
   "maint.skip.no_docker": "docker is not installed",
   "maint.skip.docker_down": "docker does not answer (or the user is not in its group)",
   "maint.skip.no_journal": "no journalctl",
-  "maint.skip.no_package_manager": "no known package manager"
+  "maint.skip.no_package_manager": "no known package manager",
+  "maint.step.caches": "npm caches"
 }

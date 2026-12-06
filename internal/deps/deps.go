@@ -129,6 +129,9 @@ type Manager struct {
 	// Exec runs a command; tests replace it.
 	Exec func(ctx context.Context, dir string, env []string, name string, args ...string) ([]byte, error)
 
+	// npmMu holds one npm install at a time: two into the same prefix
+	// trip over each other, and one empties the cache the other reads.
+	npmMu   sync.Mutex
 	mu      sync.Mutex
 	last    map[string]Status
 	running bool
@@ -142,6 +145,9 @@ func New(root string, bus *events.Bus) *Manager {
 // Prefix is the npm prefix: binaries in <prefix>/bin, packages in
 // <prefix>/lib/node_modules.
 func (m *Manager) Prefix() string { return filepath.Join(m.Root, "modules", "node") }
+
+// NPMCache is npm's cache for the installs, emptied after each one.
+func (m *Manager) NPMCache() string { return filepath.Join(m.Prefix(), ".npm") }
 
 // BinDir is where the commands land.
 func (m *Manager) BinDir() string { return filepath.Join(m.Prefix(), "bin") }
@@ -328,7 +334,7 @@ func (m *Manager) install(ctx context.Context, name, want string, progress func(
 		"HOME=" + m.Prefix(),
 		// npm writes a cache under HOME; in a container running as another
 		// user that is a permission denied halfway through the install.
-		"npm_config_cache=" + filepath.Join(m.Prefix(), ".npm"),
+		"npm_config_cache=" + m.NPMCache(),
 		"npm_config_update_notifier=false",
 		"npm_config_fund=false",
 		"npm_config_audit=false",
@@ -341,7 +347,15 @@ func (m *Manager) install(ctx context.Context, name, want string, progress func(
 	npm := filepath.Join(filepath.Dir(node), "npm")
 	ictx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
+	m.npmMu.Lock()
 	out, err := m.Exec(ictx, m.Prefix(), env, node, npm, "install", "-g", "--prefix", m.Prefix(), p.NPM+"@"+want)
+	// npm keeps every tarball it fetched in its cache and never lets one
+	// go: with the agents' CLIs updated every day (some ship a native
+	// binary per platform), a 10 GB node had 4.7 GB of .npm and 148 MB
+	// free. Nothing reads it again (the next update fetches a newer
+	// version), so it goes after each install, whatever the install did.
+	_ = os.RemoveAll(m.NPMCache())
+	m.npmMu.Unlock()
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		if line = strings.TrimSpace(line); line != "" {
 			progress(line)

@@ -2916,7 +2916,7 @@
   "chat.secs": "{n} s",
   "chat.mins": "{m} min {s} s",
   "maint.title": "Mantenimiento del disco",
-  "maint.hint": "Libera espacio de este nodo y dice dónde se va: días viejos del diario de eventos, copias de logs, imágenes de docker que nada usa y, con el sistema activado, el journal, la caché de paquetes, logs rotados de /var/log y volcados de memoria. Nunca toca archivos, datos, volúmenes ni backups de los sitios.",
+  "maint.hint": "Libera espacio de este nodo y dice dónde se va: días viejos del diario de eventos, copias de logs, cachés de npm, imágenes de docker que nada usa y, con el sistema activado, el journal, la caché de paquetes, logs rotados de /var/log y volcados de memoria. Nunca toca archivos, datos, volúmenes ni backups de los sitios.",
   "maint.never": "Todavía no se ha ejecutado en este nodo.",
   "maint.running": "En marcha…",
   "maint.freed": "{size} liberados",
@@ -2972,5 +2972,6 @@
   "maint.skip.no_docker": "docker no está instalado",
   "maint.skip.docker_down": "docker no responde (o el usuario no está en su grupo)",
   "maint.skip.no_journal": "no hay journalctl",
-  "maint.skip.no_package_manager": "no hay un gestor de paquetes conocido"
+  "maint.skip.no_package_manager": "no hay un gestor de paquetes conocido",
+  "maint.step.caches": "Cachés de npm"
 }

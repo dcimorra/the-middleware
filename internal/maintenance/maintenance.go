@@ -294,6 +294,9 @@ func (m *Maintainer) run(r Report, ai bool) {
 			s.Detail = fmt.Sprintf("%d rotated", rotated)
 		}
 	}))
+	r.Steps = append(r.Steps, measured("caches", disks, func(s *Step) {
+		s.Removed = RemoveCaches(m.opts.Root)
+	}))
 	if cfg.AccessDays > 0 {
 		r.Steps = append(r.Steps, measured("access_logs", disks, func(s *Step) {
 			s.Removed = PruneAccess(filepath.Join(data, "logs"), cfg.AccessDays, m.opts.Now())

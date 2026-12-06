@@ -85,8 +85,11 @@ func TestACheckFindsTheNewerVersionAndUpdatesTheManagedCopy(t *testing.T) {
 		if len(args) > 0 && args[0] == "--version" {
 			return []byte("v22.0.0\n"), nil
 		}
-		// The install "succeeds" by bumping package.json.
+		// The install "succeeds" by bumping package.json, and leaves a
+		// tarball in npm's cache as the real one does.
 		os.WriteFile(filepath.Join(pkgDir, "package.json"), []byte(`{"version":"9.9.9"}`), 0o644)
+		os.MkdirAll(filepath.Join(m.NPMCache(), "_cacache"), 0o755)
+		os.WriteFile(filepath.Join(m.NPMCache(), "_cacache", "tarball"), []byte("big"), 0o644)
 		return []byte("added 1 package"), nil
 	}
 	sts := m.Check(context.Background(), nil)
@@ -107,6 +110,11 @@ func TestACheckFindsTheNewerVersionAndUpdatesTheManagedCopy(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("npm install was not run: %v", ran)
+	}
+	// npm's cache does not outlive the install: kept, it grew by every
+	// version of every CLI until a 10 GB node was full.
+	if _, err := os.Stat(m.NPMCache()); err == nil {
+		t.Fatal("npm's cache was left after the install")
 	}
 	// qwen is not managed here: reported, never installed on its own.
 	for _, r := range ran {
