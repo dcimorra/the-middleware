@@ -42,6 +42,7 @@ import (
 	"github.com/dcimorra/the-middleware/internal/inbound"
 	"github.com/dcimorra/the-middleware/internal/installer"
 	"github.com/dcimorra/the-middleware/internal/logrotate"
+	"github.com/dcimorra/the-middleware/internal/maintenance"
 	"github.com/dcimorra/the-middleware/internal/manifest"
 	"github.com/dcimorra/the-middleware/internal/modules"
 	"github.com/dcimorra/the-middleware/internal/modules/agents"
@@ -187,6 +188,7 @@ type wireHook struct {
 	mesh      *nodes.Mesh
 	fw        *firewall.Firewall
 	backups   *backups.Keeper
+	maint     *maintenance.Maintainer
 }
 
 func buildWire(a *app.App) app.Hook {
@@ -540,6 +542,42 @@ func buildWire(a *app.App) app.Hook {
 			return w.fixer.Repairs(), nil
 		})
 	}
+	// The node's disk maintenance (internal/maintenance): off until a
+	// schedule is chosen, and the button in Sistema whatever is chosen.
+	// The system's side as root goes through the helper; the AI, when
+	// asked, is the house's for automatic work, or the house's own.
+	mo := maintenance.Options{
+		Root: a.Root,
+		Bus:  a.Bus,
+		Settings: func() settings.Maintenance {
+			s, _ := settings.Load(a.Root)
+			return s.Maintenance
+		},
+		System: systemMaintenance,
+	}
+	if chatManager != nil {
+		mo.Analyse = func(prompt string) (string, string, error) {
+			name, err := chatManager.MaintenanceConversation()
+			if err != nil {
+				return "", "", err
+			}
+			s, _ := settings.Load(a.Root)
+			turn, err := chatManager.SendWith(name, prompt, chat.SendOptions{Provider: s.Automation.Provider, Model: s.Automation.Model})
+			return name, turn, err
+		}
+		mo.Wait = func(ctx context.Context, name, _ string) (string, error) {
+			t, ok := chatManager.Wait(ctx, name, 90*time.Minute)
+			if !ok {
+				return "", errors.New("the AI did not answer in 90 minutes")
+			}
+			if t.Role == "error" {
+				return "", errors.New(t.Text)
+			}
+			return t.Text, nil
+		}
+	}
+	w.maint = maintenance.New(mo)
+	srv.RegisterMaintenance(w.maint, mo.Settings, func() bool { return chatManager != nil })
 	// The autonomous agent (internal/autopilot): off until the operator
 	// switches it on, and held to its brakes here and in the API.
 	if chatManager != nil {
@@ -677,6 +715,9 @@ func (w *wireHook) Run(ctx context.Context, a *app.App) error {
 	}
 	if w.backups != nil {
 		go w.backups.Run(ctx)
+	}
+	if w.maint != nil {
+		go w.maint.Run(ctx)
 	}
 	if w.updater != nil {
 		// Here, before app.Run opens the listener, so the confirmation

@@ -27,7 +27,7 @@ It listens on `/run/middleware/helper.sock` (`root:middleware`, `0660`) and
 answers a **closed list of operations**: `firewall.apply`, `firewall.block`,
 `firewall.unblock`, `vpn.apply`, `vpn.up`, `vpn.down`, `sysctl.reserve_ports`,
 `update.install`, `update.confirm`, `requirements.install`, `ports.open`,
-`ports.meter`. `ports.open`
+`ports.meter`, `maintenance.run`. `ports.open`
 takes the whole list of the sites' approved public ports (numbers and
 `tcp`/`udp`, nothing else) and makes a chain of its own in iptables say
 exactly that. `ports.meter` takes the same list with one boolean per port
@@ -38,7 +38,15 @@ helper's own binary's `install --requirements`, for the user, root and
 binary the installed `middleware.service` names (written by root; a unit
 pointing at another binary is refused), in a transient unit, and it only
 installs the house's own list of packages; it writes no unit, replaces no
-binary and restarts nothing. `update.install` takes a release's name and nothing else: it
+binary and restarts nothing. `maintenance.run` takes one boolean (clean,
+or only measure) and a journal size from 50 to 100000 MB: what runs is the
+helper's own binary's `maintenance system` for the root the installed unit
+names, in a transient unit, and what it removes is its own closed list
+(the journal by `journalctl --vacuum-size`, the package cache, rotated
+logs in `/var/log` past a week, core dumps, docker's untagged images and
+old build cache), never a path the caller gives; it reads the whole disk
+to measure it and reports sizes and paths, not contents. The AI that may
+look at that report is never given root. `update.install` takes a release's name and nothing else: it
 downloads that release from this repository only, checks the published
 sha256, runs the binary to see it is that version, and refuses anything
 not newer than what runs, so a supervisor that was broken into can neither

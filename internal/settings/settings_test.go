@@ -200,3 +200,35 @@ func TestProxiesTakeAddressesAndRangesButNotTheWholeInternet(t *testing.T) {
 		t.Fatal("Cloudflare must be believed unless switched off")
 	}
 }
+
+// The maintenance's schedule is one of three frequencies at a time of day,
+// and its sizes are held to what it can keep to.
+func TestMaintenanceScheduleAndLimits(t *testing.T) {
+	for _, c := range []struct {
+		m    Maintenance
+		cron string
+		ok   bool
+	}{
+		{Maintenance{}, "", true},
+		{Maintenance{Every: "daily"}, "0 4 * * *", true},
+		{Maintenance{Every: "weekly", At: "23:30"}, "30 23 * * 1", true},
+		{Maintenance{Every: "monthly", At: "00:05"}, "5 0 1 * *", true},
+		{Maintenance{Every: "hourly"}, "", false},
+		{Maintenance{Every: "daily", At: "25:00"}, "", false},
+		{Maintenance{Every: "daily", At: "4:00"}, "", false},
+		{Maintenance{JournalMB: 10}, "", false},
+		{Maintenance{AccessDays: -1}, "", false},
+		{Maintenance{EventsDays: 5000}, "", false},
+	} {
+		err := c.m.Validate()
+		if (err == nil) != c.ok {
+			t.Errorf("%+v: %v", c.m, err)
+		}
+		if c.ok && c.m.Cron() != c.cron {
+			t.Errorf("%+v: cron %q, want %q", c.m, c.m.Cron(), c.cron)
+		}
+	}
+	if l := (Maintenance{}).Limits(); l.EventsDays != DefaultEventsDays || l.JournalMB != DefaultJournalMB || l.At != "04:00" || l.AccessDays != 0 {
+		t.Fatalf("defaults: %+v", l)
+	}
+}

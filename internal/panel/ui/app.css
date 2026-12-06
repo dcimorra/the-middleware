@@ -2799,3 +2799,29 @@ a.site-chip:hover { border-color: var(--border-strong); color: var(--text); text
 .compact-saved { margin: 0; padding: 10px 12px; border-radius: var(--radius); background: var(--ok-soft); color: var(--ok); font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .compact-spinner::after, .chat-compact-line.live .chat-compact-pill .ico { animation: none; } }
 @media (max-width: 640px) { .compact-stats { grid-template-columns: 1fr; } .compact-row strong { min-width: 0; } }
+
+/* Disk maintenance (Sistema): what a run freed, step by step, and where
+   the space is, each folder with a bar of its share of the disk. */
+.maint-next { display: flex; align-items: center; gap: 4px; margin: 0 0 10px; }
+.maint-summary { margin: 0; display: flex; flex-wrap: wrap; gap: 4px; align-items: baseline; }
+.maint-steps, .maint-usage { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.maint-step { display: grid; grid-template-columns: minmax(140px, 220px) 90px 1fr; gap: 10px; align-items: baseline; font-size: 13px; }
+.maint-step-freed { text-align: right; color: var(--text-3); }
+.maint-step-freed.ok { color: var(--ok); }
+.maint-h { font-size: 13px; font-weight: 600; margin: 12px 0 6px; color: var(--text-2); }
+.maint-usage li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(60px, 160px) 80px; gap: 10px; align-items: center; font-size: 13px; }
+.maint-usage-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.maint-usage-bar { height: 6px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.maint-usage-fill { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
+.maint-usage-size { text-align: right; color: var(--text-2); }
+.maint-ai { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); padding: 12px 14px; margin-top: 8px; }
+.maint-ai-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.maint-ai-head a { margin-left: auto; }
+@media (max-width: 640px) {
+  .maint-step { grid-template-columns: 1fr auto; }
+  .maint-step > :last-child { grid-column: 1 / -1; }
+  .maint-usage li { grid-template-columns: minmax(0, 1fr) 70px; }
+  .maint-usage { gap: 10px; }
+  .maint-usage li { row-gap: 4px; }
+  .maint-usage-bar { grid-column: 1 / -1; grid-row: 2; }
+}
