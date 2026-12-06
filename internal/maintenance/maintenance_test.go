@@ -233,6 +233,9 @@ func TestARunCleansMeasuresAndKeepsItsReport(t *testing.T) {
 	write(t, filepath.Join(root, "data", "events", "2020-01-01.jsonl"), 1<<20, time.Time{})
 	write(t, filepath.Join(root, "data", "events", now.UTC().Format("2006-01-02")+".jsonl"), 10, time.Time{})
 	write(t, filepath.Join(root, "sites", "big.example", "blob"), 2<<20, time.Time{})
+	write(t, filepath.Join(root, "modules", "node", ".npm", "_cacache", "x"), 10, time.Time{})
+	write(t, filepath.Join(root, "modules", "node", "lib", "node_modules", "cli", "package.json"), 10, time.Time{})
+	write(t, filepath.Join(root, "data", "audit", ".npm", "y"), 10, time.Time{})
 
 	r, err := m.Start("manual", false)
 	if err != nil {
@@ -249,6 +252,12 @@ func TestARunCleansMeasuresAndKeepsItsReport(t *testing.T) {
 	got := reps[0]
 	if exists(filepath.Join(root, "data", "events", "2020-01-01.jsonl")) {
 		t.Fatal("the old day of the journal is still there")
+	}
+	if exists(filepath.Join(root, "modules", "node", ".npm")) || exists(filepath.Join(root, "data", "audit", ".npm")) {
+		t.Fatal("npm's caches are still there")
+	}
+	if !exists(filepath.Join(root, "modules", "node", "lib", "node_modules", "cli", "package.json")) {
+		t.Fatal("the installed CLI went with the cache")
 	}
 	if got.Steps[0].Name != "events" || got.Steps[0].Removed != 1 {
 		t.Fatalf("steps: %+v", got.Steps)

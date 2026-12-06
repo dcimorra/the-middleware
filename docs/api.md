@@ -535,7 +535,9 @@ absent for by hand only, at `at` (`HH:MM`, the machine's local time,
 04:00 when absent); a node that was off at that time runs when it comes
 back. Each run removes the days of the events journal (`data/events`)
 older than `events_days` (90), rotates the sites' logs over their limit
-and removes copies beyond the three kept, removes the sites' access log
+and removes copies beyond the three kept, empties the house's npm caches
+(`modules/node/.npm`, `data/audit/.npm`; the agents' CLI installs empty
+theirs after each install too), removes the sites' access log
 archives older than `access_days` only when it is set (0, the default,
 keeps them all: who called may have to be handed over), and docker's
 untagged images and week-old build cache. With `system` it also runs, as

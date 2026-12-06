@@ -18,7 +18,7 @@ import { confirm, toggle, field } from "../components/dialog.js";
 import { toast, toastError } from "../components/toast.js";
 import { cardHead, fold } from "./settings-kit.js";
 
-export function systemScreen() {
+export function systemScreen({ query } = {}) {
   const restartBtn = h("button", { type: "button", class: "btn danger" }, icon("power"), t("system.restart"));
   const p = page({ title: t("nav.system"), icon: "cpu", actions: restartBtn });
   const stats = h("div", { class: "sys-stats" });
@@ -32,16 +32,56 @@ export function systemScreen() {
   const doctor = doctorCard();
   const leftovers = leftoversCard();
   const maint = maintenanceCard();
-  // In the order an operator comes for them: how the machine is now, the
-  // version and the process, what runs, and the tools for fixing the
-  // house last. Nine cards stacked in one column had no order at all.
-  const section = (key, ...cards) => h("section", { class: "sys-section" }, h("h3", { class: "sys-section-h" }, t("system.section." + key)), ...cards);
-  p.body.append(
-    stats, vitals.el,
-    section("software", h("div", { class: "sys-grid" }, updateCard, info)),
-    section("running", procs, portsCard),
-    section("care", maint.el, reqsAll.el, h("div", { class: "sys-grid sys-grid-3" }, doctor.el, reqs.el, leftovers.el)),
-  );
+  // Sections as in Settings: a column of tabs beside the cards on a wide
+  // screen, a row of pills on a phone, one section on screen at a time.
+  // Stacked, the maintenance or the requirements were three screens of
+  // scrolling below the numbers. The section is in the address (?s=).
+  const SECTIONS = [
+    { key: "now", icon: "gauge", cards: [stats, vitals.el] },
+    { key: "software", icon: "download", cards: [h("div", { class: "sys-grid" }, updateCard, info)] },
+    { key: "running", icon: "activity", cards: [procs, portsCard] },
+    { key: "disk", icon: "drive", cards: [maint.el] },
+    { key: "care", icon: "box", cards: [reqsAll.el, h("div", { class: "sys-grid sys-grid-3" }, doctor.el, reqs.el, leftovers.el)] },
+  ];
+  const tabs = [];
+  const panels = {};
+  const nav = h("nav", { class: "set-nav", role: "tablist", "aria-label": t("system.sections") });
+  const content = h("div", { class: "set-panels" });
+  for (const sec of SECTIONS) {
+    const id = "sys-" + sec.key;
+    const tab = h("button", { type: "button", role: "tab", id: id + "-tab", "aria-controls": id, class: "set-tab" },
+      icon(sec.icon), h("span", null, t("system.section." + sec.key)));
+    tab.addEventListener("click", () => show(sec.key, true));
+    tabs.push(tab);
+    nav.append(tab);
+    panels[sec.key] = h("section", { class: "set-panel sys-panel", role: "tabpanel", id, "aria-labelledby": id + "-tab", hidden: true }, ...sec.cards);
+    content.append(panels[sec.key]);
+  }
+  nav.addEventListener("keydown", (e) => {
+    const i = tabs.indexOf(document.activeElement);
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (i < 0 || !step) return;
+    e.preventDefault();
+    const next = tabs[(i + step + tabs.length) % tabs.length];
+    next.focus();
+    next.click();
+  });
+  function show(key, byHand) {
+    if (!panels[key]) key = SECTIONS[0].key;
+    SECTIONS.forEach((sec, i) => {
+      const on = sec.key === key;
+      tabs[i].setAttribute("aria-selected", String(on));
+      tabs[i].tabIndex = on ? 0 : -1;
+      panels[sec.key].hidden = !on;
+    });
+    if (!byHand) return;
+    history.replaceState(null, "", "#/system?s=" + key);
+    const tab = tabs[SECTIONS.findIndex((x) => x.key === key)];
+    nav.scrollTo({ left: tab.offsetLeft - nav.clientWidth / 2 + tab.clientWidth / 2, behavior: "smooth" });
+    if (window.scrollY > p.body.offsetTop) window.scrollTo({ top: 0 });
+  }
+  p.body.append(h("div", { class: "set-layout" }, nav, content));
+  show(query && query.get("s"));
   const subs = [];
   let timer = null;
 

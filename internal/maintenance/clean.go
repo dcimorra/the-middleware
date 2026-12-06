@@ -77,6 +77,29 @@ func PruneEvents(dir string, days int, now time.Time) (removed int, err error) {
 	return removed, nil
 }
 
+// caches are the house's own download caches, under the root: npm's for
+// the agents' CLIs (deps) and for the dependency audit. npm never empties
+// them, nothing reads an old tarball again, and the next install or audit
+// makes what it needs. Before deps emptied its own after each install,
+// a 10 GB node had 4.7 GB in the first one.
+var caches = []string{"modules/node/.npm", "data/audit/.npm"}
+
+// RemoveCaches removes the house's download caches and says how many it
+// found.
+func RemoveCaches(root string) int {
+	n := 0
+	for _, c := range caches {
+		p := filepath.Join(root, c)
+		if _, err := os.Lstat(p); err != nil {
+			continue
+		}
+		if os.RemoveAll(p) == nil {
+			n++
+		}
+	}
+	return n
+}
+
 // oldLog is a rotated copy: site.log.1, worker-x.log.4.
 var oldLog = regexp.MustCompile(`\.log\.(\d+)$`)
 

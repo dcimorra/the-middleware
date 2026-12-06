@@ -1518,6 +1518,8 @@ input.set-num, .card input.set-num { max-width: 180px; }
 .set-card.pad0 > .table-wrap { border-top: 1px solid var(--border); }
 .set-card.pad0 .table th:first-child, .set-card.pad0 .table th:last-child { border-radius: 0; }
 .set-panel > .card + .card { margin-top: 16px; }
+.sys-panel > * + * { margin-top: 16px; }
+.set-layout:has(.sys-panel) { max-width: none; }
 .set-panel iframe.page-preview { height: 360px; border-radius: 12px; margin: 4px 0 0; }
 .set-you { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 12px; font-size: 13px; color: var(--text-2); }
 .set-kinds { margin: -4px 0 16px; }
