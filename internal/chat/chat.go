@@ -176,6 +176,10 @@ const (
 	// agent hands work to (internal/autopilot): nobody watching either,
 	// and a prompt written by an agent that read what visitors wrote.
 	OriginAutopilot = "autopilot"
+	// OriginMaintenance is the house's conversation the disk maintenance
+	// hands its reports to (internal/maintenance): nobody watching while
+	// it runs, and a prompt of sizes and paths.
+	OriginMaintenance = "maintenance"
 )
 
 // Conversation is one conversation's file.
@@ -1069,6 +1073,10 @@ func (m *Manager) SendWith(name, text string, o SendOptions) (string, error) {
 	}
 	if c.Origin == OriginAutopilot {
 		system += "\n" + AutopilotTask + "\n"
+		req.System = system
+	}
+	if c.Origin == OriginMaintenance {
+		system += "\nThis is the node's disk maintenance with nobody watching: do not commit or push anything, and remove nothing the message does not say may be removed.\n"
 		req.System = system
 	}
 	if cid, ok := CrewID(domain); ok {

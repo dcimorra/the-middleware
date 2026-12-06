@@ -315,6 +315,20 @@ func (m *Manager) Create(domain string, o CreateOptions) (string, error) {
 // an injected instruction lands, and the repairs are still read in the
 // panel, one after the other, each knowing what the last one tried.
 func (m *Manager) RepairConversation(domain string) (string, error) {
+	return m.keptConversation(domain, OriginRepair, "Automatic repairs")
+}
+
+// MaintenanceConversation is the house's conversation the disk
+// maintenance hands its reports to (internal/maintenance), opened the
+// first time: apart from the operator's, and one for every run, so each
+// analysis knows what the last one found.
+func (m *Manager) MaintenanceConversation() (string, error) {
+	return m.keptConversation(Middleware, OriginMaintenance, "Disk maintenance")
+}
+
+// keptConversation is the one conversation of domain with origin, opened
+// the first time.
+func (m *Manager) keptConversation(domain, origin, title string) (string, error) {
 	if _, err := m.workdir(domain); err != nil {
 		return "", err
 	}
@@ -328,11 +342,11 @@ func (m *Manager) RepairConversation(domain string) (string, error) {
 			continue
 		}
 		var c Conversation
-		if fsx.ReadJSON(filepath.Join(m.opts.Root, "data", "chat", domain, e.Name()), &c) == nil && c.Origin == OriginRepair {
+		if fsx.ReadJSON(filepath.Join(m.opts.Root, "data", "chat", domain, e.Name()), &c) == nil && c.Origin == origin {
 			return Name(domain, id), nil
 		}
 	}
-	return m.Create(domain, CreateOptions{Origin: OriginRepair, Title: "Automatic repairs"})
+	return m.Create(domain, CreateOptions{Origin: origin, Title: title})
 }
 
 // List is every conversation of domain but the panel's own.

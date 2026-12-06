@@ -8,6 +8,7 @@ import { requirementsCard } from "./system-requirements.js";
 import { requirementsAllCard } from "./system-requirements-all.js";
 import { doctorCard } from "./system-doctor.js";
 import { leftoversCard } from "./system-leftovers.js";
+import { maintenanceCard } from "./system-maintenance.js";
 import { h, clear, append, fmtBytes, fmtDuration } from "../lib/dom.js";
 import { t } from "../lib/i18n.js";
 import { api, enc } from "../lib/api.js";
@@ -30,6 +31,7 @@ export function systemScreen() {
   const reqsAll = requirementsAllCard();
   const doctor = doctorCard();
   const leftovers = leftoversCard();
+  const maint = maintenanceCard();
   // In the order an operator comes for them: how the machine is now, the
   // version and the process, what runs, and the tools for fixing the
   // house last. Nine cards stacked in one column had no order at all.
@@ -38,7 +40,7 @@ export function systemScreen() {
     stats, vitals.el,
     section("software", h("div", { class: "sys-grid" }, updateCard, info)),
     section("running", procs, portsCard),
-    section("care", reqsAll.el, h("div", { class: "sys-grid sys-grid-3" }, doctor.el, reqs.el, leftovers.el)),
+    section("care", maint.el, reqsAll.el, h("div", { class: "sys-grid sys-grid-3" }, doctor.el, reqs.el, leftovers.el)),
   );
   const subs = [];
   let timer = null;
@@ -204,5 +206,5 @@ export function systemScreen() {
   subs.push(onEvent("middleware.", all));
   subs.push(onEvent("update.", () => renderUpdate(false).catch(() => {})));
   subs.push(onEvent("instance.", () => { renderProcs().catch(() => {}); renderPorts().catch(() => {}); }));
-  return { el: p.el, destroy() { clearInterval(timer); vitals.destroy(); reqs.destroy(); reqsAll.destroy(); subs.forEach((u) => u()); } };
+  return { el: p.el, destroy() { clearInterval(timer); vitals.destroy(); reqs.destroy(); reqsAll.destroy(); maint.destroy(); subs.forEach((u) => u()); } };
 }

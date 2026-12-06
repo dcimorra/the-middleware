@@ -480,6 +480,8 @@ device is gone (404, 410) gets it forgotten.
 | GET | `/system/requirements` | → `{state, steps, log, error?, updated?}`: the house's requirements installed from the panel, read from `/run/middleware/requirements.log`; `steps` are the run's report lines as `{name, ok, optional?, detail}` (`optional` is a step that failed without stopping the run); `state` is `none`, `running`, `finished`, `restart` (finished, with something the supervisor only sees once restarted: docker's group, the jail or cgroups drop-in), `failed` or `interrupted` (the log went quiet for 30 minutes without its last line) |
 | POST | `/system/requirements` | the operator only: `{browser?}` → `{state: "running"}`; the helper's `requirements.install` (packages, docker and its group, nvm with the LTS, fail2ban, and with `browser` a headless Chromium) in a unit of its own. 409 while one runs, 502 when the helper refused |
 | POST | `/system/update/install` | → `{ok, version}` once the helper installed the newest release; the supervisor restarts a second later (sites keep running). 409 when there is nothing newer, 502 when the helper refused or the download failed |
+| GET | `/maintenance` | → `{running, next, settings, ai, reports}`: the node's disk maintenance; `next` is its next scheduled run (zero when it only runs by hand), `settings` the `maintenance` block with its defaults, `ai` whether an AI can look at a report, `reports` the last 30 runs newest first, each `{id, trigger, running?, started, finished, before, after, freed, steps: [{name, freed, removed?, detail?, error?, skipped?}], house: [{path, bytes}], system: {root, disks, places, top, unreadable?, steps}, system_error?, ai?: {conversation, state, text?, error?}}` |
+| POST | `/maintenance/run` | the operator only: `{ai?}` → the run's first report; it goes on in the background and emits `maintenance.started`, `maintenance.finished` (warn when the system's side could not run as root) and, with `ai`, `maintenance.analysed`. 409 while one runs, or with `ai` when the node has no AI |
 | GET | `/system/ports` | → `{from, to, in_use: {port: domain}}` |
 | GET | `/system/processes` | → `[{pid, domain, kind, rss, cpu, started}]` |
 
@@ -494,6 +496,7 @@ The settings object (`data/settings.json`):
   "update": { "auto": false, "every_minutes": 60 },
   "sites": { "default_limits": { "memory": "2g", "pids": 2048 } },
   "browsers": { "count": 2, "idle_minutes": 15 },
+  "maintenance": { "every": "weekly", "at": "04:00", "system": true, "ai": false, "events_days": 90, "access_days": 0, "journal_mb": 500 },
   "agents": {
     "max_concurrent": 0,
     "reserved_for_house": 1,
@@ -525,6 +528,28 @@ the machine, one for every two cores and no more than a quarter of the
 memory at 512 MB each, from 1 to 8; 0 keeps none) and `idle_minutes` how
 long one taken and sent nothing stays with its site (1 to 1440, 15 when
 absent). Both apply at once.
+
+`maintenance` is the node's disk maintenance (`internal/maintenance`), off
+by default: `every` is `daily`, `weekly` (Mondays), `monthly` (the 1st) or
+absent for by hand only, at `at` (`HH:MM`, the machine's local time,
+04:00 when absent); a node that was off at that time runs when it comes
+back. Each run removes the days of the events journal (`data/events`)
+older than `events_days` (90), rotates the sites' logs over their limit
+and removes copies beyond the three kept, removes the sites' access log
+archives older than `access_days` only when it is set (0, the default,
+keeps them all: who called may have to be handed over), and docker's
+untagged images and week-old build cache. With `system` it also runs, as
+root through the helper's `maintenance.run`, `journalctl
+--vacuum-size=<journal_mb>M` (500), the package manager's clean, the
+rotated logs of `/var/log` older than 7 days and core dumps older than 3
+(the docker cleanup moves there), and measures the whole disk as root;
+without it the disk is measured as the service's user. It never removes a
+site's files, data, volumes, backups or conversations. `ai` hands every
+report to the house's AI for automatic work (or the house's own) in the
+house conversation «Disk maintenance», to say where the space is going
+and what to do; it may remove only the installation's caches and
+temporary files and proposes the rest. A run is also started by hand,
+`POST /maintenance/run` or `middleware maintenance run [--ai]`.
 
 `update` is the self-update: `every_minutes` (1 to 10080, an hour when
 absent) is how often a new release is looked for, and `auto` whether one

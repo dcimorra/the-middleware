@@ -68,6 +68,106 @@ type Settings struct {
 	// Proxies are the hops in front of this node believed about who the
 	// visitor is (internal/edge).
 	Proxies Proxies `json:"proxies"`
+	// Maintenance is the node's disk care (internal/maintenance): when it
+	// runs by itself, whether it reaches the system as root through the
+	// helper, and whether the house's AI looks at what it found.
+	Maintenance Maintenance `json:"maintenance"`
+}
+
+// Maintenance is when and how the node's disk maintenance runs. Off by
+// default: it deletes things, and a node whose disk is fine has no reason
+// to. The button runs it whatever is chosen here.
+type Maintenance struct {
+	// Every is "" (only by hand), "daily", "weekly" (Mondays) or
+	// "monthly" (the 1st).
+	Every string `json:"every,omitempty"`
+	// At is the machine's local time it runs at, "HH:MM"; empty is 04:00,
+	// when a node is quietest.
+	At string `json:"at,omitempty"`
+	// System also cleans the machine as root, through the helper: the
+	// journal, the package cache, old rotated logs in /var/log, core
+	// dumps, docker's leftovers; and measures the whole disk as root, so
+	// nothing is hidden from the report by permissions.
+	System bool `json:"system,omitempty"`
+	// AI hands every report to the house's AI to find where the space is
+	// going. A run from the button asks for it on its own.
+	AI bool `json:"ai,omitempty"`
+	// EventsDays is how many days of the events journal (data/events) are
+	// kept; 0 is DefaultEventsDays.
+	EventsDays int `json:"events_days,omitempty"`
+	// AccessDays is how many days of the sites' access log archives are
+	// kept; 0 is all of them, as the recorder does (the operator may be
+	// bound by law to keep who called).
+	AccessDays int `json:"access_days,omitempty"`
+	// JournalMB is what systemd's journal is vacuumed down to; 0 is
+	// DefaultJournalMB.
+	JournalMB int `json:"journal_mb,omitempty"`
+}
+
+// The maintenance's defaults.
+const (
+	DefaultEventsDays = 90
+	DefaultJournalMB  = 500
+)
+
+// Limits fills the defaults.
+func (m Maintenance) Limits() Maintenance {
+	if m.At == "" {
+		m.At = "04:00"
+	}
+	if m.EventsDays <= 0 {
+		m.EventsDays = DefaultEventsDays
+	}
+	if m.JournalMB <= 0 {
+		m.JournalMB = DefaultJournalMB
+	}
+	return m
+}
+
+// Cron is the schedule as a five-field expression, "" when it only runs
+// by hand.
+func (m Maintenance) Cron() string {
+	m = m.Limits()
+	hh, mm, _ := strings.Cut(m.At, ":")
+	h, _ := strconv.Atoi(hh)
+	n, _ := strconv.Atoi(mm)
+	switch m.Every {
+	case "daily":
+		return fmt.Sprintf("%d %d * * *", n, h)
+	case "weekly":
+		return fmt.Sprintf("%d %d * * 1", n, h)
+	case "monthly":
+		return fmt.Sprintf("%d %d 1 * *", n, h)
+	}
+	return ""
+}
+
+// Validate refuses a frequency, a time or a size the maintenance cannot
+// keep to.
+func (m Maintenance) Validate() error {
+	switch m.Every {
+	case "", "daily", "weekly", "monthly":
+	default:
+		return fmt.Errorf("maintenance.every: %q is not one of daily, weekly, monthly or empty", m.Every)
+	}
+	if m.At != "" {
+		hh, mm, ok := strings.Cut(m.At, ":")
+		h, err1 := strconv.Atoi(hh)
+		n, err2 := strconv.Atoi(mm)
+		if !ok || err1 != nil || err2 != nil || len(hh) != 2 || len(mm) != 2 || h < 0 || h > 23 || n < 0 || n > 59 {
+			return fmt.Errorf("maintenance.at: %q is not a time HH:MM", m.At)
+		}
+	}
+	if m.EventsDays < 0 || m.EventsDays > 3650 {
+		return errors.New("maintenance.events_days: want 1 to 3650 days")
+	}
+	if m.AccessDays < 0 || m.AccessDays > 3650 {
+		return errors.New("maintenance.access_days: want 0 (keep all) to 3650 days")
+	}
+	if m.JournalMB < 0 || (m.JournalMB > 0 && m.JournalMB < 50) || m.JournalMB > 100000 {
+		return errors.New("maintenance.journal_mb: want 50 to 100000 MB")
+	}
+	return nil
 }
 
 // Proxies are the hops in front of the node whose word on the visitor is
