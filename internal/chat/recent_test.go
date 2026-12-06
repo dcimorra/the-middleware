@@ -72,6 +72,42 @@ func TestRecentListsTheLastUsedFirstAndKeepsWhatWaits(t *testing.T) {
 	}
 }
 
+// A favourite is marked in the bar's list and stays in it however many
+// others were used since, emptied too: an emptied favourite is a group of
+// sites the operator kept on purpose, and the bar is the way back to it.
+func TestRecentMarksFavouritesAndKeepsThemPastTheLimit(t *testing.T) {
+	p := &fakeProvider{key: "fake", script: []agent.Event{{Kind: agent.KindResult, Text: "ok"}}}
+	m, _, _ := newManager(t, p)
+	now := time.Now().UTC()
+	write(t, m, "a.test", "a0", OriginPanel, "la favorita", now.Add(-5*time.Hour), false)
+	write(t, m, "a.test", "e0", OriginPanel, "", now.Add(-6*time.Hour), false)
+	write(t, m, "b.test", "", OriginPanel, "la de b", now.Add(-time.Hour), false)
+	write(t, m, "a.test", "b0", OriginPanel, "la última", now, false)
+	if got := names(m.Recent(0)); len(got) != 3 {
+		t.Fatalf("before pinning: %v", got)
+	}
+	for _, name := range []string{"a.test#a0", "a.test#e0"} {
+		if err := m.Pin(name, true); err != nil {
+			t.Fatal(name, err)
+		}
+	}
+	got := m.Recent(1)
+	if len(got) != 3 || got[0].Name != "a.test#b0" || got[0].Pinned {
+		t.Fatalf("%+v", got)
+	}
+	for _, c := range got[1:] {
+		if !c.Pinned || (c.Name != "a.test#a0" && c.Name != "a.test#e0") {
+			t.Fatalf("%+v", got)
+		}
+	}
+	if err := m.Pin("a.test#a0", false); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(m.Recent(1)); len(got) != 2 || got[1] != "a.test#e0" {
+		t.Fatalf("unpinned, it still stays: %v", got)
+	}
+}
+
 // The whole purge forgets every conversation the panel holds on the node,
 // every site's and the house's, with their attachments, and passes over
 // the one at work instead of refusing all of them; a site's own go too.
