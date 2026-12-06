@@ -100,6 +100,56 @@ func RemoveCaches(root string) int {
 	return n
 }
 
+// agentScratch are the folders an agent's CLI fills as it works and never
+// reads again in the house's headless turns, under its own state in
+// data/agents/config/<domain>/<cli>/: Claude Code's copies of every file
+// it edited (file-history, for an interactive rewind), its debug logs,
+// shell snapshots, todo lists, pasted text and per-session environments,
+// and Codex's logs. Not projects/ nor sessions/: those are the sessions a
+// conversation resumes, and a turn whose session is gone fails.
+var agentScratch = []string{"file-history", "debug", "shell-snapshots", "todos", "paste-cache", "session-env", "log"}
+
+// homeCaches are download caches in the sites' agent homes
+// (data/homes/<domain>), which npm, pip and go fill and never empty.
+// Not the rest of .cache: a browser a site's tests installed is there.
+var homeCaches = []string{".npm/_cacache", ".cache/pip", ".cache/go-build"}
+
+// PruneAgentFiles removes the files of the agents' scratch folders last
+// written more than days ago, and the sites' home download caches. It
+// answers how many files and caches went.
+func PruneAgentFiles(root string, days int, now time.Time) int {
+	n := 0
+	cut := now.AddDate(0, 0, -days)
+	sites, _ := os.ReadDir(filepath.Join(root, "data", "agents", "config"))
+	for _, s := range sites {
+		if !s.IsDir() {
+			continue
+		}
+		clis, _ := os.ReadDir(filepath.Join(root, "data", "agents", "config", s.Name()))
+		for _, c := range clis {
+			if !c.IsDir() {
+				continue
+			}
+			for _, sub := range agentScratch {
+				n += pruneOld(filepath.Join(root, "data", "agents", "config", s.Name(), c.Name(), sub), nil, now.Sub(cut), now, "")
+			}
+		}
+	}
+	homes, _ := os.ReadDir(filepath.Join(root, "data", "homes"))
+	for _, h := range homes {
+		if !h.IsDir() {
+			continue
+		}
+		for _, c := range homeCaches {
+			p := filepath.Join(root, "data", "homes", h.Name(), c)
+			if fi, err := os.Lstat(p); err == nil && fi.IsDir() && os.RemoveAll(p) == nil {
+				n++
+			}
+		}
+	}
+	return n
+}
+
 // oldLog is a rotated copy: site.log.1, worker-x.log.4.
 var oldLog = regexp.MustCompile(`\.log\.(\d+)$`)
 

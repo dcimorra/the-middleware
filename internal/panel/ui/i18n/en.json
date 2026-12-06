@@ -2976,5 +2976,6 @@
   "maint.step.caches": "npm caches",
   "system.sections": "System sections",
   "system.section.now": "Now",
-  "system.section.disk": "Disk"
+  "system.section.disk": "Disk",
+  "maint.step.agent_files": "Agents' scratch files"
 }
