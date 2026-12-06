@@ -1848,9 +1848,9 @@
   "tasks.runningNow": "running now",
   "tasks.nextIn": "next {when}",
   "tasks.deleteNamed": "Delete {name}",
-  "system.section.software": "Version and process",
-  "system.section.running": "What runs",
-  "system.section.care": "Care of the house",
+  "system.section.software": "Version",
+  "system.section.running": "Running",
+  "system.section.care": "Care",
   "system.upFor": "up {t}",
   "system.loadMore": "5 min {m5} · 15 min {m15}",
   "system.ofTotal": "{used} of {total}",
@@ -2973,5 +2973,8 @@
   "maint.skip.docker_down": "docker does not answer (or the user is not in its group)",
   "maint.skip.no_journal": "no journalctl",
   "maint.skip.no_package_manager": "no known package manager",
-  "maint.step.caches": "npm caches"
+  "maint.step.caches": "npm caches",
+  "system.sections": "System sections",
+  "system.section.now": "Now",
+  "system.section.disk": "Disk"
 }

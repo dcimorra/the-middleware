@@ -1848,9 +1848,9 @@
   "tasks.runningNow": "en marcha ahora",
   "tasks.nextIn": "próxima {when}",
   "tasks.deleteNamed": "Borrar {name}",
-  "system.section.software": "Versión y proceso",
-  "system.section.running": "Lo que está en marcha",
-  "system.section.care": "Cuidados de la casa",
+  "system.section.software": "Versión",
+  "system.section.running": "En marcha",
+  "system.section.care": "Cuidados",
   "system.upFor": "en marcha desde hace {t}",
   "system.loadMore": "5 min {m5} · 15 min {m15}",
   "system.ofTotal": "{used} de {total}",
@@ -2973,5 +2973,8 @@
   "maint.skip.docker_down": "docker no responde (o el usuario no está en su grupo)",
   "maint.skip.no_journal": "no hay journalctl",
   "maint.skip.no_package_manager": "no hay un gestor de paquetes conocido",
-  "maint.step.caches": "Cachés de npm"
+  "maint.step.caches": "Cachés de npm",
+  "system.sections": "Secciones de Sistema",
+  "system.section.now": "Ahora",
+  "system.section.disk": "Disco"
 }
