@@ -35,6 +35,11 @@ type Caller struct {
 	// Turn is the site whose agent turn made this socket request; its
 	// Scopes are then TurnScopes(Turn).
 	Turn string
+	// Conversation is the conversation of Turn's site the turn belongs
+	// to: the site's name for its first, "<site>#<id>" for the others.
+	// One that works on several sites (chat.Reach) reaches them too: the
+	// API adds them to Hosts.
+	Conversation string
 	// Hosts are the sites that take Turn's site in as a guest (the hosts'
 	// manifests, `guests`), true where it may write: their GuestScopes
 	// are in Scopes too. The API fills it, since it knows the manifests.
@@ -83,9 +88,10 @@ func WithSocket(ctx context.Context) context.Context {
 }
 
 // WithSocketTurn marks a socket connection made from inside a site's
-// agent turn: the caller is that site's, not the operator.
-func WithSocketTurn(ctx context.Context, site string) context.Context {
-	return context.WithValue(WithSocket(ctx), turnKey, site)
+// agent turn: the caller is that site's, not the operator. turn is the
+// site, or the conversation ("<site>#<id>") when it is known.
+func WithSocketTurn(ctx context.Context, turn string) context.Context {
+	return context.WithValue(WithSocket(ctx), turnKey, turn)
 }
 
 // WithSocketAutopilot marks a socket connection made from inside a turn
@@ -109,8 +115,9 @@ func IsSocket(ctx context.Context) bool {
 // SocketCaller is the caller of a socket connection: the operator, or a
 // site's turn confined to its site.
 func SocketCaller(ctx context.Context) Caller {
-	if site, _ := ctx.Value(turnKey).(string); site != "" {
-		return Caller{Via: ViaSocket, Turn: site, Scopes: TurnScopes(site)}
+	if turn, _ := ctx.Value(turnKey).(string); turn != "" {
+		site, _, _ := strings.Cut(turn, "#")
+		return Caller{Via: ViaSocket, Turn: site, Conversation: turn, Scopes: TurnScopes(site)}
 	}
 	if id, _ := ctx.Value(crewKey).(string); id != "" {
 		return Caller{Via: ViaSocket, Crew: id, Scopes: CrewScopes()}

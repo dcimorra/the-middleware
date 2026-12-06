@@ -174,6 +174,10 @@ type Conversation struct {
 	System string `json:"system,omitempty"`
 	// Tools is the tool level of a site door conversation (see Levels).
 	Tools string `json:"tools,omitempty"`
+	// Sites are the other sites of this node a panel conversation works
+	// on beside Domain, chosen by the operator when it was opened (see
+	// multisite.go).
+	Sites []string `json:"sites,omitempty"`
 	// Hidden keeps it out of the panel's list; it is still kept, costed
 	// and readable by its name.
 	Hidden    bool   `json:"hidden,omitempty"`
@@ -592,6 +596,8 @@ type Settings struct {
 	Cap      float64
 	Workdir  string
 	Jail     agent.Jail
+	// Sites are the other sites the conversation reaches (Reach).
+	Sites []string
 }
 
 // Resolve computes the settings for a conversation without starting
@@ -637,6 +643,12 @@ func (m *Manager) Resolve(name string) (Settings, error) {
 		read, write := guests.Folders(guests.Of(m.opts.Root, domain))
 		s.Jail.Lend(read...)
 		s.Jail.Share(write...)
+		// The sites the operator opened this conversation for, beside
+		// its own: written in its file under data/chat, where no agent
+		// reaches.
+		if s.Sites = m.Reach(name); len(s.Sites) > 0 {
+			m.openSites(&s.Jail, s.Sites)
+		}
 	}
 	return s, nil
 }
@@ -960,7 +972,7 @@ func (m *Manager) SendWith(name, text string, o SendOptions) (string, error) {
 			req.Jail.Secrets = append(req.Jail.Secrets, filepath.Join(s.Workdir, "**", ".env*"))
 		}
 	} else {
-		system = Preamble(domain, s.Workdir, s.Jail)
+		system = Preamble(domain, s.Workdir, s.Jail) + sitesText(m.opts.Root, domain, s.Sites)
 		// Only Claude Code loads the skill by itself; the others are told
 		// to read it, and the project's own CLAUDE.md when it has no
 		// AGENTS.md (the file the others read), so a site written with
@@ -1026,7 +1038,14 @@ func (m *Manager) SendWith(name, text string, o SendOptions) (string, error) {
 		}
 		req.Env["MIDDLEWARE_CREW"] = CrewNetwork
 	} else if turnEnv != nil && !IsHouse(domain) && c.Origin != OriginSite && c.Origin != OriginRepair && c.Origin != OriginAutopilot {
-		for k, v := range turnEnv(domain) {
+		// A conversation of several sites pushes to each one's
+		// repositories: the credential is the conversation's, and the
+		// git proxy asks Sites which repositories that is.
+		key := domain
+		if len(s.Sites) > 0 {
+			key = name
+		}
+		for k, v := range turnEnv(key) {
 			if _, set := req.Env[k]; !set {
 				req.Env[k] = v
 			}

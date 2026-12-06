@@ -99,7 +99,12 @@ such a site still deploys and its hooks still do not run on the host.
 
 **The jail for agents.** A conversation's agent may read and write the
 site's folder and nothing above it, and no other site but those that take
-its site in (`guests`, below). Two things outside
+its site in (`guests`, below) and, in a conversation the operator opened for
+several sites of the node, those sites: the list is in the conversation's
+file under `data/chat`, which no agent reaches, and only the panel opens
+one. Its turns are told apart at the socket by the conversation's name in
+their mark; a mark naming another conversation of the same site under a
+turn gives the site alone, which reaches no other. Two things outside
 it are its own to read and not write: the house's guide in its HOME, named
 to it by its full path, and its logs (`data/logs/<domain>/`: the site's
 process, its workers, its moves, its requests); the other sites' logs and

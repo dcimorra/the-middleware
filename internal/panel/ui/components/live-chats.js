@@ -150,7 +150,8 @@ export function liveChats({ onCount } = {}) {
     const lists = await Promise.all(sites.map(async (s) => {
       try {
         const cs = await api.get(`/sites/${encodeURIComponent(s.site)}/chats?main=1`);
-        return (cs || []).filter((c) => c.origin !== "site" || c.running).map((c) => ({ ...c, domain: s.site }));
+        // One of several sites kept in another site is listed there.
+        return (cs || []).filter((c) => !c.domain && (c.origin !== "site" || c.running)).map((c) => ({ ...c, domain: s.site }));
       } catch { return []; }
     }));
     return lists.flat();

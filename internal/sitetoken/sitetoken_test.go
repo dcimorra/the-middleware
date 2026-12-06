@@ -51,3 +51,26 @@ func TestThePushTokenAndTheDoorTokenDoNotOpenEachOther(t *testing.T) {
 		t.Fatal("the push token opens the door")
 	}
 }
+
+// A conversation of several sites pushes with a token of its own name,
+// which the door never takes, and a name that is neither a site nor such
+// a conversation is no token.
+func TestAConversationOfSeveralSitesHasAPushTokenOfItsOwn(t *testing.T) {
+	k := New(t.TempDir())
+	git, err := k.GitToken("a.example#00ff")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k.GitDomain(git) != "a.example#00ff" {
+		t.Fatalf("the conversation's token names %q", k.GitDomain(git))
+	}
+	if k.Domain(git) != "" {
+		t.Fatal("the conversation's push token opens the door")
+	}
+	for _, name := range []string{"a.example#", "a.example#xyz", "../a#00ff", "a.example#00ff#11"} {
+		tok, _ := k.GitToken(name)
+		if k.GitDomain(tok) != "" {
+			t.Errorf("%q is taken as a push token", name)
+		}
+	}
+}

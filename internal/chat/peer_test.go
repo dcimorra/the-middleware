@@ -78,6 +78,31 @@ func TestASiteTurnIsFoundAboveAProcess(t *testing.T) {
 			t.Errorf("%s: %q %v, want %q", c.name, got, err, c.want)
 		}
 	}
+	// The conversation, not only the site: what tells the house the other
+	// sites a conversation of several reaches. A mark naming another
+	// conversation of the same site, set by hand for a child, gives the
+	// site alone, which reaches no other.
+	for _, c := range []struct {
+		name  string
+		mark  string
+		turns map[int]string
+		want  string
+	}{
+		{name: "the turn above", turns: map[int]string{self: "a.test#00ff"}, want: "a.test#00ff"},
+		{name: "the mark alone", mark: "a.test#00ff", want: "a.test#00ff"},
+		{name: "the site's first conversation", turns: map[int]string{self: "a.test"}, want: "a.test"},
+		{name: "another conversation's mark under the first's turn", mark: "a.test#00ff", turns: map[int]string{self: "a.test"}, want: "a.test"},
+		{name: "another conversation's mark under one's turn", mark: "a.test#11aa", turns: map[int]string{self: "a.test#00ff"}, want: "a.test"},
+	} {
+		var env []string
+		if c.mark != "" {
+			env = append(env, MarkVar+"="+c.mark)
+		}
+		got, err := TurnOfProcess("/proc", start(env...), c.turns)
+		if err != nil || got != c.want {
+			t.Errorf("conversation, %s: %q %v, want %q", c.name, got, err, c.want)
+		}
+	}
 	// A process gone before it was looked at cannot be told.
 	gone := exec.Command("true")
 	if err := gone.Run(); err != nil {

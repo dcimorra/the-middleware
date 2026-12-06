@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"strings"
 	"syscall"
 	"time"
 
@@ -44,10 +45,13 @@ func socketContext(ctx context.Context, conn net.Conn, siteOf func(int) (string,
 	if err != nil {
 		return ctx
 	}
-	site, err := siteOf(pid)
+	// The conversation the caller's turn belongs to ("<domain>#<id>"), or
+	// its site alone.
+	name, err := siteOf(pid)
 	if err != nil {
 		return ctx
 	}
+	site, _, _ := strings.Cut(name, "#")
 	if id, ok := chat.CrewID(site); ok {
 		return auth.WithSocketCrew(ctx, id)
 	}
@@ -55,7 +59,7 @@ func socketContext(ctx context.Context, conn net.Conn, siteOf func(int) (string,
 		return auth.WithSocketAutopilot(ctx)
 	}
 	if site != "" {
-		return auth.WithSocketTurn(ctx, site)
+		return auth.WithSocketTurn(ctx, name)
 	}
 	return auth.WithSocket(ctx)
 }

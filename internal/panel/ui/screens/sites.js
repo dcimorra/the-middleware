@@ -14,7 +14,7 @@ import { icon } from "../lib/icons.js";
 import { modeBadge, aliveStatus, siteMode } from "../components/badge.js";
 import { open, confirm, field, checkbox, toggle } from "../components/dialog.js";
 import { toast, toastError } from "../components/toast.js";
-import { currentNode, setCurrentNode } from "../lib/node.js";
+import { currentNode, setCurrentNode, onNodeChange } from "../lib/node.js";
 import { delegate, can } from "../lib/access.js";
 import { menu } from "./site-menu.js";
 import { randomLabel, withLabel, commonParent, MAX_WORDS } from "../lib/words.js";
@@ -44,12 +44,18 @@ export function sitesScreen({ query }) {
   // fold under "…" so that, on a phone, the search and New site keep the
   // header to themselves.
   const more = menu(t("sitelist.more"), [
+    // On a phone the header has room for the search and New site only;
+    // there the multi-site button is this entry (and the card's own).
+    { label: t("multi.new"), icon: "chats", onClick: () => newMulti(), class: "multi-menu-item" },
     { label: t("sites.archived"), icon: "history", onClick: () => showArchived() },
     { label: t("sites.importV1"), icon: "download", onClick: () => importV1() },
   ]);
+  // A conversation that works on several sites of a node at once: a site
+  // with its API and its verticals, told once what to change in all of them.
+  const multiBtn = h("button", { type: "button", class: "btn sites-multi-btn" + (delegate() ? "" : " with-menu"), title: t("multi.newHint") }, icon("chats"), h("span", { class: "label" }, t("multi.new")));
   // A delegated user manages the sites they were given and makes none.
   const mine = delegate();
-  const p = page({ title: t(mine ? "sites.mine" : "nav.sites"), icon: "globe", actions: mine ? [searchBox(search)] : [searchBox(search), more, newBtn] });
+  const p = page({ title: t(mine ? "sites.mine" : "nav.sites"), icon: "globe", actions: mine ? [searchBox(search), multiBtn] : [searchBox(search), more, multiBtn, newBtn] });
   p.head.classList.add("sites-head");
   const container = h("div", { class: "card pad0 sites-card" });
   const count = h("p", { class: "small muted", role: "status" });
@@ -66,7 +72,10 @@ export function sitesScreen({ query }) {
   const hereSwitch = h("div", { class: "node-switch" });
   const hereBar = h("div", { class: "node-head node-head-here", hidden: true }, here, hereSwitch);
   const others = h("div", { class: "node-others" });
-  p.body.append(hereBar, bulkBar, container, count, others);
+  // The conversations of several sites of the node being viewed, above
+  // its sites: few, and what the operator comes back to.
+  const multiCard = h("section", { class: "card multi-card", hidden: true, "aria-label": t("multi.title") });
+  p.body.append(multiCard, hereBar, bulkBar, container, count, others);
 
   let filter = "";
   const selected = new Set();
@@ -532,6 +541,146 @@ export function sitesScreen({ query }) {
       others.append(card);
     }
   }
+  // ---- conversations of several sites ----
+  let multi = [];
+  async function loadMulti() {
+    // The list names every site of the node: the operator's alone. A
+    // delegate finds theirs in each site's own list of conversations.
+    if (mine) return;
+    try { multi = await api.get("/agents/multisite"); } catch { multi = []; }
+    paintMulti();
+  }
+  function paintMulti() {
+    clear(multiCard);
+    multiCard.hidden = !multi.length;
+    if (!multi.length) return;
+    const live = store.get("liveChats") || [];
+    const add = h("button", { type: "button", class: "btn sm ghost multi-add", title: t("multi.newHint"), "aria-label": t("multi.new") }, icon("plus"), h("span", { class: "label" }, t("multi.add")));
+    add.addEventListener("click", () => newMulti().catch(toastError));
+    const head = h("div", { class: "multi-head" },
+      h("h2", null, icon("chats"), h("span", null, t("multi.title"))),
+      h("span", { class: "badge" }, String(multi.length)), h("span", { class: "grow" }), add);
+    const list = h("ul", { class: "multi-list" });
+    for (const c of multi) {
+      const st = live.find((r) => r.name === c.name && (r.node || "") === currentNode());
+      const running = c.running || (st && !st.asking);
+      const asking = !running && (c.asking || (st && st.asking));
+      const go = (e) => {
+        if (e) e.preventDefault();
+        store.set("openChat", { domain: c.domain, id: c.id });
+        navigate(`/sites/${encodeURIComponent(c.domain)}/chat`);
+      };
+      const link = h("a", { class: "multi-title", href: `#/sites/${encodeURIComponent(c.domain)}/chat` }, c.title || t("chat.untitled"));
+      link.addEventListener("click", go);
+      const state = running ? h("span", { class: "multi-state talking", title: t("multi.working") }, h("span", { class: "chat-quick-dot", "aria-hidden": "true" }), t("multi.working"))
+        : asking ? h("span", { class: "multi-state asking", title: t("multi.asking") }, h("span", { class: "chat-quick-dot", "aria-hidden": "true" }), t("multi.asking"))
+          : h("span", { class: "multi-when small muted", title: c.updated ? fmtTime(c.updated) : "" }, c.updated ? fmtAgo(c.updated, t) : "");
+      const li = h("li", { class: "multi-row" },
+        h("div", { class: "multi-main" }, link,
+          h("div", { class: "multi-sites" }, ...[c.domain, ...(c.sites || [])].map((d, i) => h("span", { class: "site-chip" + (i ? "" : " first"), title: i ? d : t("chat.keptHere") }, d)))),
+        state, h("span", { class: "multi-go", "aria-hidden": "true" }, icon("chevronRight", { size: 16 })));
+      li.addEventListener("click", (e) => { if (!e.target.closest("a")) go(); });
+      list.append(li);
+    }
+    multiCard.append(head, list);
+  }
+
+  // The dialog: the node (sites of one node only: a folder of another
+  // machine is not something a turn can open), its sites to tick, the
+  // one the conversation is kept in, and a title.
+  async function newMulti() {
+    const nodes_ = store.get("nodes");
+    const where = h("select", null);
+    if (nodes_ && (nodes_.members || []).length) {
+      where.append(h("option", { value: "" }, t("nodes.thisOne", { name: nodes_.self.name })), ...nodes_.members.map((x) => h("option", { value: x.id }, x.name)));
+      where.value = currentNode();
+    }
+    const title = h("input", { type: "text", placeholder: t("multi.titlePlaceholder"), autocomplete: "off", maxlength: "120" });
+    const filterIn = h("input", { type: "search", placeholder: t("multi.filter"), "aria-label": t("multi.filter"), autocomplete: "off" });
+    const picks = h("div", { class: "multi-picks", role: "group", "aria-label": t("multi.sites") });
+    const first = h("select", null);
+    const firstField = field(t("multi.first"), first, t("multi.firstHint"));
+    const counter = h("span", { class: "small muted multi-count", role: "status" });
+    let siteList = [];
+    const chosen = [];
+    const syncFirst = () => {
+      const keep = first.value;
+      clear(first);
+      for (const d of chosen) first.append(h("option", { value: d }, d));
+      first.value = chosen.includes(keep) ? keep : chosen[0] || "";
+      firstField.hidden = chosen.length < 2;
+      counter.textContent = chosen.length ? t(chosen.length === 1 ? "multi.chosenOne" : "multi.chosen", { n: chosen.length }) : "";
+    };
+    const paintPicks = () => {
+      clear(picks);
+      const q = filterIn.value.trim().toLowerCase();
+      const shown = siteList.filter((x) => !q || x.domain.includes(q) || ((x.manifest || {}).title || "").toLowerCase().includes(q));
+      if (!siteList.length) { picks.append(h("p", { class: "small muted" }, t("multi.noSites"))); return; }
+      if (!shown.length) { picks.append(h("p", { class: "small muted" }, t("sites.noMatch"))); return; }
+      for (const x of shown) {
+        const box = checkbox(x.domain, { checked: chosen.includes(x.domain) });
+        box.el.classList.add("multi-pick");
+        const ttl = (x.manifest || {}).title;
+        if (ttl && ttl !== x.domain) box.el.append(h("span", { class: "small muted multi-pick-title" }, ttl));
+        if (parked(x)) box.el.append(h("span", { class: "badge" }, t("multi.stopped")));
+        box.input.addEventListener("change", () => {
+          const i = chosen.indexOf(x.domain);
+          if (box.input.checked && i < 0) chosen.push(x.domain);
+          if (!box.input.checked && i >= 0) chosen.splice(i, 1);
+          syncFirst();
+        });
+        picks.append(box.el);
+      }
+    };
+    const loadSites = async () => {
+      clear(picks).append(loading());
+      const node = where.options.length ? where.value : currentNode();
+      try {
+        const all = node === currentNode() ? store.siteList() : await api.at(node).get("/sites");
+        // Only the sites whose agents this account may talk to.
+        siteList = all.filter((x) => can(x.domain, "agents") && !x.unreachable).sort((a, b) => a.domain.localeCompare(b.domain));
+      } catch (e) { siteList = []; clear(picks).append(notice("bad", e.message)); return; }
+      chosen.length = 0;
+      syncFirst();
+      paintPicks();
+    };
+    filterIn.addEventListener("input", paintPicks);
+    where.addEventListener("change", loadSites);
+    await loadSites();
+    let made = null;
+    const ok = await open({
+      title: t("multi.newTitle"),
+      wide: true,
+      body: [
+        h("p", { class: "dim" }, t("multi.body")),
+        where.options.length ? field(t("multi.node"), where, t("multi.nodeHint")) : null,
+        field(t("multi.titleField"), title),
+        h("div", { class: "field" }, h("div", { class: "multi-picks-head" }, h("label", null, t("multi.sites")), counter), filterIn, picks),
+        firstField,
+      ],
+      buttons: [{ label: t("common.cancel"), value: null }, { label: t("multi.create"), submit: true, primary: true }],
+      onSubmit: async (_f, showError) => {
+        if (chosen.length < 2) { showError(t("multi.needTwo")); return false; }
+        const node = where.options.length ? where.value : currentNode();
+        const home = first.value || chosen[0];
+        const body = { sites: chosen.filter((d) => d !== home) };
+        if (title.value.trim()) body.title = title.value.trim();
+        const r = await api.at(node).post(`/sites/${encodeURIComponent(home)}/chats`, body);
+        made = { node, domain: home, id: r.id };
+        return true;
+      },
+    });
+    if (!ok || !made) return;
+    if (made.node !== currentNode()) setCurrentNode(made.node);
+    store.set("openChat", { domain: made.domain, id: made.id });
+    navigate(`/sites/${encodeURIComponent(made.domain)}/chat`);
+  }
+  multiBtn.addEventListener("click", () => { newMulti().catch(toastError); });
+  loadMulti();
+  const multiTimer = setInterval(() => { if (!document.hidden) loadMulti(); }, 20000);
+  subs.push(() => clearInterval(multiTimer));
+  subs.push(onNodeChange(() => { multi = []; paintMulti(); loadMulti(); }));
+
   subs.push(store.subscribe("nodes", () => { paintHere(); loadOthers(); }));
   paintHere();
   loadOthers();
@@ -544,7 +693,7 @@ export function sitesScreen({ query }) {
   subs.push(store.subscribe("sites", rerender));
   subs.push(store.subscribe("events", () => { if (store.get("sitesLoaded")) rerender(); }));
   // Whose turn it is in each conversation moves the chat buttons.
-  subs.push(store.subscribe("liveChats", () => { rerender(); paintOthers(); }));
+  subs.push(store.subscribe("liveChats", () => { rerender(); paintOthers(); paintMulti(); }));
 
   (async () => {
     try {
