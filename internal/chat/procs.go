@@ -164,7 +164,21 @@ func zombie(pid int) bool {
 // can connect and exit, leaving the connection to a child), or the chain
 // names two sites, which only a forged mark does. The caller refuses it.
 func SiteOfProcess(procRoot string, pid int, turns map[int]string) (string, error) {
-	site := ""
+	name, err := TurnOfProcess(procRoot, pid, turns)
+	domain, _ := split(name)
+	return domain, err
+}
+
+// TurnOfProcess is SiteOfProcess naming the conversation and not only its
+// site: "<domain>#<id>" for one beyond the site's first, which is what
+// tells the house the other sites a conversation of several reaches
+// (Reach). Two conversations of the same site in one chain (a mark set by
+// hand for a child) give the site alone, which reaches no other: a turn
+// of the site's own conversation must not borrow the reach of another of
+// its conversations by writing that one's name in its child's
+// environment.
+func TurnOfProcess(procRoot string, pid int, turns map[int]string) (string, error) {
+	site, conv := "", ""
 	note := func(name string) error {
 		domain, _ := split(name)
 		if domain == Middleware || (domain != Autopilot && !IsCrew(domain) && !manifest.ValidName(domain)) {
@@ -172,6 +186,12 @@ func SiteOfProcess(procRoot string, pid int, turns map[int]string) (string, erro
 		}
 		if site != "" && site != domain {
 			return fmt.Errorf("process %d runs under the turns of both %s and %s", pid, site, domain)
+		}
+		switch {
+		case site == "":
+			conv = name
+		case conv != name:
+			conv = domain
 		}
 		site = domain
 		return nil
@@ -207,7 +227,7 @@ func SiteOfProcess(procRoot string, pid int, turns map[int]string) (string, erro
 		}
 		p = parent
 	}
-	return site, nil
+	return conv, nil
 }
 
 // errNoProcess says a pid has no readable stat.
@@ -245,7 +265,9 @@ func (m *Manager) TurnPIDs() map[int]string {
 	return out
 }
 
-// SiteOf is SiteOfProcess with the turns this manager runs now.
+// SiteOf is TurnOfProcess with the turns this manager runs now: the
+// conversation a socket caller's turn belongs to, whose site is the part
+// before "#".
 func (m *Manager) SiteOf(pid int) (string, error) {
-	return SiteOfProcess(m.procRoot(), pid, m.TurnPIDs())
+	return TurnOfProcess(m.procRoot(), pid, m.TurnPIDs())
 }

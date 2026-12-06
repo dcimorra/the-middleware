@@ -216,6 +216,11 @@ type Summary struct {
 	Turns   int       `json:"turns"`
 	Hidden  bool      `json:"hidden,omitempty"`
 	Running bool      `json:"running"`
+	// Sites are the other sites it works on (multisite.go).
+	Sites []string `json:"sites,omitempty"`
+	// Domain is set on one kept in another site, listed here because it
+	// works on this one too: the panel opens it there.
+	Domain string `json:"domain,omitempty"`
 }
 
 // summaryOf is a conversation as a list shows it. One written before
@@ -230,7 +235,7 @@ func (m *Manager) summaryOf(name string, c Conversation) Summary {
 // takes the manager's lock: scan reads files under its own.
 func summarize(name string, c Conversation) Summary {
 	_, id := split(name)
-	sm := Summary{Name: name, ID: id, Origin: c.Origin, Title: c.Title, Tools: c.Tools, Created: c.Created, Updated: c.Created, Turns: len(c.Turns), Hidden: c.Hidden}
+	sm := Summary{Name: name, ID: id, Origin: c.Origin, Title: c.Title, Tools: c.Tools, Created: c.Created, Updated: c.Created, Turns: len(c.Turns), Hidden: c.Hidden, Sites: c.Sites}
 	if sm.Origin == "" {
 		sm.Origin = OriginPanel
 	}
@@ -251,6 +256,9 @@ type CreateOptions struct {
 	// Claude, the door's only agent before there was a choice.
 	Origin, Title, System, Tools, Model, Provider string
 	Hidden                                        bool
+	// Sites are the other sites of this node a panel conversation works
+	// on (multisite.go); refused for any other origin.
+	Sites []string
 	// Max is how many conversations of this origin the site may keep; a
 	// loop that opens one per visit fills the disk with folders nobody
 	// reads. 0 is no limit.
@@ -276,8 +284,18 @@ func (m *Manager) Create(domain string, o CreateOptions) (string, error) {
 			return "", fmt.Errorf("%w: %d of %d; delete some first", ErrTooMany, n, o.Max)
 		}
 	}
+	var sites []string
+	if len(o.Sites) > 0 {
+		if (o.Origin != "" && o.Origin != OriginPanel) || IsHouse(domain) || IsCrew(domain) {
+			return "", fmt.Errorf("%w: only a site's conversations from the panel work on several sites", ErrSites)
+		}
+		var err error
+		if sites, err = m.cleanSites(domain, o.Sites); err != nil {
+			return "", err
+		}
+	}
 	id := newID()
-	c := Conversation{Domain: domain, ID: id, Origin: o.Origin, Title: o.Title, System: o.System, Tools: Level(o.Tools).Name, Model: o.Model, Provider: o.Provider, Hidden: o.Hidden, Created: time.Now(), Turns: []Turn{}}
+	c := Conversation{Domain: domain, ID: id, Origin: o.Origin, Title: o.Title, System: o.System, Tools: Level(o.Tools).Name, Model: o.Model, Provider: o.Provider, Hidden: o.Hidden, Sites: sites, Created: time.Now(), Turns: []Turn{}}
 	if err := os.MkdirAll(filepath.Dir(m.file(Name(domain, id))), 0o700); err != nil {
 		return "", err
 	}
@@ -688,6 +706,8 @@ type askState struct {
 	mod    time.Time
 	asking bool
 	title  string
+	// sites are a conversation's other sites (multisite.go).
+	sites []string
 	// What the bar's recent list needs, read with the rest: the origin
 	// (a site's own are not the operator's to come back to), how many
 	// turns and the last one's time, which is when it was last used.
@@ -728,6 +748,7 @@ func (m *Manager) scan() map[string]askState {
 			sm := summarize("", c)
 			a.title, a.origin, a.turns, a.updated = sm.Title, sm.Origin, sm.Turns, sm.Updated
 			a.asking = c.Origin != OriginSite && len(c.Turns) > 0 && len(c.Turns[len(c.Turns)-1].Questions) > 0
+			a.sites = c.Sites
 		}
 		m.asks[f] = a
 	}
@@ -907,4 +928,62 @@ func (m *Manager) PurgeAll() (purged, busy int, err error) {
 		m.emit("chat.purged", domain, "", fmt.Sprintf("%d conversations forgotten", n), map[string]any{"count": n, "all": true})
 	}
 	return purged, busy, err
+}
+
+// MultiChat is one conversation of several sites, as the sites page
+// lists it.
+type MultiChat struct {
+	RecentChat
+	// Sites are the other sites it works on, beside Domain.
+	Sites []string `json:"sites"`
+}
+
+// Multi is every conversation of several sites of this node, the last
+// used first, the ones with no message yet left out as List leaves them.
+func (m *Manager) Multi() []MultiChat {
+	all := m.scan()
+	out := []MultiChat{}
+	m.mu.Lock()
+	for name, a := range all {
+		if len(a.sites) == 0 || a.origin == OriginSite {
+			continue
+		}
+		r, busy := m.running[name]
+		if !busy && a.turns == 0 {
+			continue
+		}
+		domain, id := split(name)
+		c := MultiChat{RecentChat: RecentChat{WaitingChat: WaitingChat{Name: name, Domain: domain, ID: id, Title: a.title, Updated: a.updated}, Turns: a.turns, Running: busy, Asking: a.asking && !busy}, Sites: append([]string(nil), a.sites...)}
+		if busy && r.started.After(c.Updated) {
+			c.Updated = r.started
+		}
+		out = append(out, c)
+	}
+	m.mu.Unlock()
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].Updated.Equal(out[j].Updated) {
+			return out[i].Updated.After(out[j].Updated)
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
+}
+
+// Including is the conversations of several sites kept in other sites
+// that work on domain too, as its own list shows them: each with the
+// site it is kept in, where the panel opens it.
+func (m *Manager) Including(domain string) []Summary {
+	var out []Summary
+	for _, c := range m.Multi() {
+		if c.Domain == domain {
+			continue
+		}
+		for _, d := range c.Sites {
+			if d == domain {
+				out = append(out, Summary{Name: c.Name, ID: c.ID, Origin: OriginPanel, Title: c.Title, Updated: c.Updated, Turns: c.Turns, Running: c.Running, Sites: c.Sites, Domain: c.Domain})
+				break
+			}
+		}
+	}
+	return out
 }

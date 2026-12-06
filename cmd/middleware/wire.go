@@ -1148,12 +1148,30 @@ func wireGitProxy(a *app.App, srv *api.Server, set *moduleSet, tokens *sitetoken
 	if set == nil || set.GitHub == nil {
 		return
 	}
-	repositories := func(domain string) []string {
+	siteRepositories := func(domain string) []string {
 		sn, ok := a.Engine.Lookup(domain)
 		if !ok || sn.Domain != domain || sn.Manifest == nil {
 			return nil
 		}
 		return sn.Manifest.GitRepositoryNames()
+	}
+	// A conversation of several sites ("<domain>#<id>") pushes to the
+	// repositories of each site it works on now (chat.Manager.Sites).
+	repositories := func(name string) []string {
+		if !strings.Contains(name, "#") {
+			return siteRepositories(name)
+		}
+		var out []string
+		seen := map[string]bool{}
+		for _, d := range chatManager.Sites(name) {
+			for _, r := range siteRepositories(d) {
+				if k := strings.ToLower(r); !seen[k] {
+					seen[k] = true
+					out = append(out, r)
+				}
+			}
+		}
+		return out
 	}
 	srv.RegisterGitProxy(api.GitProxyOptions{
 		Tokens:       tokens,

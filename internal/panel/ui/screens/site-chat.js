@@ -13,6 +13,7 @@ import { api, apiURL, enc } from "../lib/api.js";
 import { store } from "../lib/store.js";
 import { can } from "../lib/access.js";
 import { onEvent } from "../lib/stream.js";
+import { navigate } from "../lib/router.js";
 import { loading, errorBox } from "../components/page.js";
 import { confirm, open } from "../components/dialog.js";
 import { toast, toastError } from "../components/toast.js";
@@ -98,26 +99,48 @@ export function chatTab(domain) {
   const newConv = h("button", { type: "button", class: "chat-round ghost", "aria-label": t("chat.newConversation"), title: t("chat.newConversation") }, icon("compose"));
   const purge = h("button", { type: "button", class: "btn ghost sm", title: t("chat.purgeHint") }, icon("trash"), t("chat.purge"));
   const readonlyNote = h("div", { class: "chat-readonly", hidden: true }, icon("lock"), h("span", null, t("chat.siteDoorNote")));
+  // The sites a conversation of several works on, under its title: the
+  // one it is kept in and the others, each a way to that site.
+  const sitesBar = h("div", { class: "chat-sites", hidden: true });
+  function showSites(conv) {
+    const others = (conv && conv.sites) || [];
+    clear(sitesBar);
+    sitesBar.hidden = others.length === 0;
+    if (!house) text.placeholder = t(others.length ? "chat.placeholderMulti" : "chat.placeholder");
+    if (!others.length) return;
+    sitesBar.append(icon("chats", { size: 16 }), h("span", { class: "chat-sites-label" }, t("chat.worksOn")),
+      ...[domain, ...others].map((d, i) => h("a", { class: "site-chip" + (i ? "" : " first"), href: `#/sites/${enc(d)}`, title: i ? d : t("chat.keptHere") }, d)));
+  }
   const idOf = (c) => (c.draft ? "__draft" : c.name === domain ? "" : c.name.split("#")[1]);
   // The list, the last used first; the first time, the last used one is
   // what opens.
   async function fillPicker(first) {
     let list = [];
     try { list = await api.get(`${chatsBase}/chats?main=1`); } catch { list = []; }
-    if (first && list.length) cur = convOf(list[0].id, list[0].origin);
+    // The last used of this site's own: one kept in another site is
+    // listed here too, but it is opened there.
+    const own = list.filter((c) => !c.domain);
+    if (first && own.length) cur = convOf(own[0].id, own[0].origin);
     // Opened from the bar's list: that conversation, not the last one.
     const want = store.get("openChat");
     if (first && want && want.domain === domain) {
       store.set("openChat", null);
-      const hit = list.find((c) => c.id === want.id);
+      const hit = list.find((c) => c.id === want.id && !c.domain);
       if (hit) cur = convOf(hit.id, hit.origin);
+      // One just opened for several sites from the sites page has no
+      // message yet, and the list leaves those out: it opens all the same.
+      else if (want.id && /^[0-9a-f]{1,32}$/.test(want.id)) cur = convOf(want.id, "panel");
     }
     clear(picker);
     const curID = idOf(cur);
-    if (!list.some((c) => c.id === curID)) picker.append(h("option", { value: curID, "data-origin": cur.origin }, t("chat.newDraft")));
+    if (!list.some((c) => c.id === curID && !c.domain)) picker.append(h("option", { value: curID, "data-origin": cur.origin }, t("chat.newDraft")));
     for (const c of list) {
-      const label = (c.origin === "site" ? t("chat.fromSite") + " · " : "") + (c.title || t("chat.untitled")) + (c.running ? " · " + t("chat.pickerRunning") : "");
-      picker.append(h("option", { value: c.id, "data-origin": c.origin, title: c.updated ? new Date(c.updated).toLocaleString() : "" }, label));
+      // A conversation of several sites says how many more it works on;
+      // one kept in another site says where, and opens there.
+      const others = (c.sites || []).length;
+      const where = c.domain ? " · " + t("chat.keptIn", { site: c.domain }) : others ? " · " + t(others === 1 ? "chat.plusSite" : "chat.plusSites", { n: others }) : "";
+      const label = (c.origin === "site" ? t("chat.fromSite") + " · " : "") + (c.title || t("chat.untitled")) + where + (c.running ? " · " + t("chat.pickerRunning") : "");
+      picker.append(h("option", { value: c.domain ? "@" + c.domain + "#" + c.id : c.id, "data-origin": c.origin, title: c.updated ? new Date(c.updated).toLocaleString() : "" }, label));
     }
     picker.value = curID;
     purge.hidden = list.length === 0;
@@ -130,6 +153,14 @@ export function chatTab(domain) {
   picker.addEventListener("change", () => {
     const id = picker.value;
     if (id === "__draft") return;
+    if (id.startsWith("@")) {
+      // Kept in the site it was opened from: it is read and written there.
+      const [site, cid] = id.slice(1).split("#");
+      picker.value = idOf(cur);
+      store.set("openChat", { domain: site, id: cid });
+      navigate(`/sites/${enc(site)}/chat`);
+      return;
+    }
     cur = convOf(id, picker.selectedOptions[0].dataset.origin);
     applyOrigin();
     loadTurns().then(showUploads);
@@ -182,7 +213,7 @@ export function chatTab(domain) {
   const toEnd = h("button", { type: "button", class: "chat-round chat-to-end", hidden: true, "aria-label": t("chat.toEnd"), title: t("chat.toEnd") }, icon("arrowDown"));
   const el = h("div", { class: "chat" + (house ? " house" : "") },
     h("div", { class: "chat-head" }, h("div", { class: "chat-title-wrap" }, picker, icon("chevronDown", { class: "chat-title-chev" })), h("div", { class: "chat-head-tools" }, newConv, more)),
-    readonlyNote, tabs, h("div", { class: "chat-stage" }, views, toEnd), form);
+    readonlyNote, sitesBar, tabs, h("div", { class: "chat-stage" }, views, toEnd), form);
   let agents = [];
   let running = null; // {turnEl, textEl, textBuf}
   const subs = [() => document.removeEventListener("click", closeMenu)];
@@ -625,6 +656,7 @@ export function chatTab(domain) {
     held = [];
     try {
       const conv = cur.draft ? { turns: [] } : await api.get(cur.path);
+      showSites(conv);
       clear(turns);
       if (conv.provider && [...provider.options].some((o) => o.value === conv.provider)) provider.value = conv.provider;
       fillModels();
@@ -648,7 +680,7 @@ export function chatTab(domain) {
         if (i === list.length - 1 && tn.role !== "user" && !conv.running) for (const q of tn.questions || []) tu.el.insertBefore(questionEl(q), tu.who);
         turns.append(tu.el);
       });
-      if (!(conv.turns || []).length) turns.append(welcome());
+      if (!(conv.turns || []).length) turns.append(welcome(conv));
       // A turn still running (it does not depend on this tab: it goes on
       // with the tab closed) is drawn where it is, then followed live.
       running = null;
@@ -822,8 +854,10 @@ export function chatTab(domain) {
   }
   // An empty conversation opens on a greeting and a few things to ask,
   // as Claude's app does, instead of a line saying there is nothing.
-  function welcome() {
-    const keys = house ? ["chat.suggest.house1", "chat.suggest.house2", "chat.suggest.house3"] : ["chat.suggest.site1", "chat.suggest.site2", "chat.suggest.site3"];
+  function welcome(conv) {
+    const n = ((conv && conv.sites) || []).length + 1;
+    const multi = !house && n > 1;
+    const keys = house ? ["chat.suggest.house1", "chat.suggest.house2", "chat.suggest.house3"] : multi ? ["chat.suggest.multi1", "chat.suggest.multi2", "chat.suggest.multi3"] : ["chat.suggest.site1", "chat.suggest.site2", "chat.suggest.site3"];
     const chips = keys.map((k) => {
       const b = h("button", { type: "button", class: "chat-suggestion" }, t(k));
       b.addEventListener("click", () => { text.value = t(k); fit(); syncButtons(); text.focus(); });
@@ -831,8 +865,8 @@ export function chatTab(domain) {
     });
     return h("div", { class: "chat-welcome" },
       icon("sparkles", { size: 30, class: "chat-welcome-mark" }),
-      h("h2", null, house ? t("chat.helloHouse") : t("chat.hello", { name: domain })),
-      h("p", null, t(house ? "chat.emptyHintHouse" : "chat.emptyHint")),
+      h("h2", null, house ? t("chat.helloHouse") : multi ? t("chat.helloMulti", { n }) : t("chat.hello", { name: domain })),
+      h("p", null, t(house ? "chat.emptyHintHouse" : multi ? "chat.emptyHintMulti" : "chat.emptyHint")),
       cur.origin === "site" ? null : h("div", { class: "chat-suggestions" }, ...chips));
   }
   form.addEventListener("submit", async (e) => {

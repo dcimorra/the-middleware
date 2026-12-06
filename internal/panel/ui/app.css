@@ -2698,3 +2698,48 @@ pre.pre-wrap { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px
 .backup-dest { display: inline-flex; align-items: center; gap: 4px; }
 .np-allow-add { margin-top: 16px; }
 .np-allow-add + .np-fold { margin-top: 18px; }
+
+/* ---------- conversations across several sites ---------- */
+.multi-card { padding: 16px 18px; }
+.multi-card[hidden] { display: none; }
+.multi-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.multi-head .grow { flex: 1; }
+.multi-head h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; }
+.multi-head h2 .ico { color: var(--accent); }
+.multi-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.multi-row { display: flex; align-items: center; gap: 12px; padding: 10px 8px; margin: 0 -8px; border-radius: var(--radius); cursor: pointer; transition: background .12s; }
+.multi-row + .multi-row { border-top: 1px solid var(--border); border-radius: 0; }
+.multi-row:hover { background: var(--surface-2); border-radius: var(--radius); }
+.multi-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.multi-title { font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.multi-sites, .chat-sites { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.site-chip { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2); font-size: 12px; line-height: 18px; white-space: nowrap; }
+.site-chip.first { background: var(--accent-soft); border-color: transparent; color: var(--accent-strong); font-weight: 600; }
+a.site-chip:hover { border-color: var(--border-strong); color: var(--text); text-decoration: none; }
+.multi-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; white-space: nowrap; }
+.multi-state.talking { color: var(--accent); }
+.multi-state.asking { color: var(--warn); }
+.multi-state .chat-quick-dot { position: static; width: 8px; height: 8px; border: 0; background: currentColor; }
+.multi-state.talking .chat-quick-dot { animation: pulse 1s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .multi-state.talking .chat-quick-dot { animation: none; } }
+.multi-when { white-space: nowrap; }
+.multi-go { color: var(--text-3); display: flex; }
+.multi-picks-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.multi-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 12px; max-height: 300px; overflow: auto; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.multi-pick { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 0; }
+.multi-pick > span:not(.badge) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.multi-pick-title { flex: 1; min-width: 0; }
+.chat-sites { width: 100%; max-width: var(--chat-col); margin: 0 auto 6px; padding: 6px 2px; font-size: 13px; color: var(--text-2); }
+.chat-sites[hidden] { display: none; }
+.chat-sites .ico { color: var(--accent); flex: none; }
+.multi-add { margin-left: auto; }
+.site-menu-item.multi-menu-item { display: none; }
+@media (max-width: 640px) {
+  /* The header keeps the search and New site: the operator's button
+     moves into "…", a delegate's (who has no "…") loses its words. */
+  .sites-multi-btn.with-menu { display: none; }
+  .sites-multi-btn .label { display: none; }
+  .site-menu-item.multi-menu-item { display: flex; }
+  .multi-add .label { display: none; }
+  .multi-when { display: none; }
+}

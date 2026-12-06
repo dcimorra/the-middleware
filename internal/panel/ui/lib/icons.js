@@ -61,6 +61,8 @@ const PATHS = {
   key: "M14.5 3.5a6 6 0 0 0-5.7 7.9L3 17.2V21h3.8l1.4-1.4V17h2.6l1.6-1.6a6 6 0 1 0 2.1-11.9Zm2 4a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z",
   terminal: "m5 7 5 5-5 5m8 0h6",
   chat: "M4 5h16v11h-9l-4 3.5V16H4z",
+  // Two conversations, one behind the other: a conversation of several sites.
+  chats: "M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2zM18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1",
   file: "M6 3h8l4 4v14H6zm8 0v4h4",
   folder: "M3 6h7l2 2h9v11H3z",
   code: "m8 8-4 4 4 4m8-8 4 4-4 4m-6 2 4-12",

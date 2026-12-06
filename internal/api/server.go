@@ -132,6 +132,9 @@ type Server struct {
 	ports *PortsOptions
 	// crew is the operator's crew (RegisterCrew sets it).
 	crew *crew.Crew
+	// reach, when set, is the other sites a conversation works on beside
+	// its own (chat.Manager.Reach; RegisterAgents sets it).
+	reach func(name string) []string
 	// pilot is the autonomous agent (RegisterAutopilot sets it).
 	pilot *autopilot.Pilot
 	// moves are the sites moving to another node, by name.
@@ -361,6 +364,21 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			caller.Hosts[g.Host] = g.Write
 			caller.Scopes = append(caller.Scopes, auth.GuestScopes(g.Host, g.Write)...)
+		}
+		// A conversation the operator opened for several sites reaches
+		// each of them as its own: read from the conversation's file at
+		// each request, which no agent can write.
+		s.mu.Lock()
+		reach := s.reach
+		s.mu.Unlock()
+		if reach != nil && caller.Conversation != "" && caller.Conversation != caller.Turn {
+			for _, d := range reach(caller.Conversation) {
+				if caller.Hosts == nil {
+					caller.Hosts = map[string]bool{}
+				}
+				caller.Hosts[d] = true
+				caller.Scopes = append(caller.Scopes, auth.TurnScopes(d)...)
+			}
 		}
 	}
 	r = r.WithContext(auth.WithCaller(r.Context(), caller))

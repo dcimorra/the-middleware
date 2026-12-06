@@ -139,6 +139,11 @@ says so, in its own manifest:
 - Asked to let another site into yours, write `guests` in your manifest.
   It gives away what is your site's: the folder whole, `.env` included, and
   with `write` the site itself. Prefer `read`, and say what you gave.
+- A conversation the operator opened for several sites of the node (from
+  the panel's sites page) is the other way in: the house names them at the
+  top of every turn with their folders, and each is yours as your own site
+  is, commands and `git push` included. Asked for something "in all of
+  them", do it in each, and say which you changed.
 - Copy what you take into your own folder. Your process and your tasks see
   the same folders, from their next start; do not make your site depend at
   run time on a folder that is another site's unless that is what was

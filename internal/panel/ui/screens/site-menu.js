@@ -37,7 +37,7 @@ export function menu(label, items, opts = {}) {
       continue;
     }
     lastWasSep = false;
-    const cls = "site-menu-item" + (it.danger ? " danger" : "");
+    const cls = "site-menu-item" + (it.danger ? " danger" : "") + (it.class ? " " + it.class : "");
     if (it.href) {
       list.append(h("a", {
         class: cls, role: "menuitem", href: it.href, download: it.download || null, title: it.title || null, onClick: close,

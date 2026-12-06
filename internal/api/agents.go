@@ -133,6 +133,14 @@ func (s *Server) RegisterAgents(o AgentsOptions) {
 	if o.Chat == nil {
 		return
 	}
+	s.mu.Lock()
+	s.reach = o.Chat.Reach
+	s.mu.Unlock()
+	// The conversations of several sites, for the sites page. Not a
+	// delegate's route (auth.userRoutes): it names every site.
+	s.Handle("GET", Prefix+"/agents/multisite", "The conversations that work on several sites of this node, the last used first, each with the site it is kept in (domain) and the others it reaches (sites)", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return o.Chat.Multi(), nil
+	})
 	s.Handle("GET", Prefix+"/agents/capacity", "How many agent turns run now, of how many, per provider, and which conversations hold them", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return o.Chat.Capacity(), nil
 	})
@@ -235,6 +243,17 @@ func (s *Server) registerChats(m *chat.Manager, base string, domainOf func(*http
 			}
 			out = append(out, sm)
 		}
+		// The conversations of several sites kept in another one that
+		// work on this one too: a delegate sees one only where they may
+		// talk in every site it reaches.
+		caller := auth.FromContext(r.Context())
+		for _, sm := range m.Including(domain) {
+			if caller.Delegate() && !delegateReaches(caller, r, append([]string{sm.Domain}, sm.Sites...)) {
+				continue
+			}
+			out = append(out, sm)
+		}
+		sort.SliceStable(out, func(i, j int) bool { return out[i].Updated.After(out[j].Updated) })
 		if isTrue(r.URL.Query().Get("main")) {
 			if sm, ok := m.Main(domain); ok {
 				out = append(out, sm)
@@ -250,13 +269,22 @@ func (s *Server) registerChats(m *chat.Manager, base string, domainOf func(*http
 		}
 		var body struct {
 			Title string `json:"title"`
+			// Sites are the other sites of this node the conversation
+			// works on beside this one (chat/multisite.go).
+			Sites []string `json:"sites"`
 		}
 		if r.ContentLength != 0 {
 			if err := ReadJSON(r, &body); err != nil {
 				return nil, err
 			}
 		}
-		name, err := m.Create(domain, chat.CreateOptions{Origin: chat.OriginPanel, Title: body.Title})
+		if len(body.Sites) > 0 && domain == chat.Middleware {
+			return nil, Errorf(http.StatusBadRequest, "the house's conversation works on the installation, not on sites")
+		}
+		if c := auth.FromContext(r.Context()); c.Delegate() && !delegateReaches(c, r, body.Sites) {
+			return nil, Errorf(http.StatusForbidden, "your access does not include talking to the agents of every one of those sites")
+		}
+		name, err := m.Create(domain, chat.CreateOptions{Origin: chat.OriginPanel, Title: body.Title, Sites: body.Sites})
 		if err != nil {
 			return nil, chatError(err)
 		}
@@ -322,6 +350,12 @@ func (s *Server) registerChat(m *chat.Manager, p string, name func(*http.Request
 		}
 		if c, err := m.Conversation(domain); err == nil && c.Origin == chat.OriginSite {
 			return nil, Errorf(http.StatusConflict, "this conversation belongs to the site's code; open one of your own to talk about the site")
+		}
+		// A delegate talks in a conversation of several sites only while
+		// they may talk in each of them: a site taken from them since it
+		// was opened is not still theirs through it.
+		if c := auth.FromContext(r.Context()); c.Delegate() && !delegateReaches(c, r, m.Reach(domain)) {
+			return nil, Errorf(http.StatusForbidden, "this conversation works on sites your access does not include")
 		}
 		opts := chat.SendOptions{Model: body.Model, Provider: body.Provider, Queue: true}
 		if c := auth.FromContext(r.Context()); c.Delegate() && c.Agents != nil {
@@ -431,6 +465,19 @@ func (s *Server) registerChat(m *chat.Manager, p string, name func(*http.Request
 	})
 }
 
+// delegateReaches says a delegate may do what r asks in every one of
+// sites, as their grants say for the route r is on: what decides it for
+// the site in the path decides it for each of the others.
+func delegateReaches(c auth.Caller, r *http.Request, sites []string) bool {
+	pattern := r.Pattern
+	for _, d := range sites {
+		if !auth.UserAllows(c.Grants, pattern, d) {
+			return false
+		}
+	}
+	return true
+}
+
 // chatError maps the manager's errors: a busy conversation is 409, a
 // full house 429, an unknown site 404, an empty message or an unknown
 // provider 400, a message its agent's command line cannot carry 413 (the
@@ -451,6 +498,8 @@ func chatError(err error) error {
 		return Errorf(http.StatusRequestEntityTooLarge, "%s", msg)
 	case strings.HasSuffix(msg, "no such site"), strings.HasSuffix(msg, "is not a domain"):
 		return Errorf(http.StatusNotFound, "%s", msg)
+	case errors.Is(err, chat.ErrSites):
+		return Errorf(http.StatusBadRequest, "%s", msg)
 	case msg == "empty message":
 		return Errorf(http.StatusBadRequest, "%s", msg)
 	}

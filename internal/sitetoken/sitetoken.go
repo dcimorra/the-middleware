@@ -104,14 +104,15 @@ func (k *Keys) GitToken(domain string) (string, error) {
 	return domain + "." + sign(key, gitPurpose+domain), nil
 }
 
-// GitDomain returns the domain a push token names, or "".
+// GitDomain returns the domain a push token names, or "": a site, or a
+// conversation of several sites (validGitName).
 func (k *Keys) GitDomain(token string) string {
 	i := strings.LastIndexByte(token, '.')
 	if i <= 0 {
 		return ""
 	}
 	domain, mac := token[:i], token[i+1:]
-	if !manifest.ValidName(domain) {
+	if !validGitName(domain) {
 		return ""
 	}
 	key, err := k.load()
@@ -122,4 +123,26 @@ func (k *Keys) GitDomain(token string) string {
 		return ""
 	}
 	return domain
+}
+
+// validGitName is what a push token may name: a site, or a conversation
+// of a site that works on several ("<domain>#<id>", the id in hex), whose
+// pushes reach the repositories of each of its sites.
+func validGitName(name string) bool {
+	domain, id, conv := strings.Cut(name, "#")
+	if !manifest.ValidName(domain) {
+		return false
+	}
+	if !conv {
+		return true
+	}
+	if id == "" || len(id) > 32 {
+		return false
+	}
+	for _, c := range id {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
 }
