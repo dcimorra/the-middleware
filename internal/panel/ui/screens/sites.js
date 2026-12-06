@@ -570,7 +570,7 @@ export function sitesScreen({ query }) {
         store.set("openChat", { domain: c.domain, id: c.id });
         navigate(`/sites/${encodeURIComponent(c.domain)}/chat`);
       };
-      const link = h("a", { class: "multi-title", href: `#/sites/${encodeURIComponent(c.domain)}/chat` }, c.title || t("chat.untitled"));
+      const link = h("a", { class: "multi-title", href: `#/sites/${encodeURIComponent(c.domain)}/chat` }, c.pinned ? h("span", { class: "multi-star", title: t("chat.favourites") }, icon("star", { size: 14 })) : null, c.title || t("chat.untitled"));
       link.addEventListener("click", go);
       const state = running ? h("span", { class: "multi-state talking", title: t("multi.working") }, h("span", { class: "chat-quick-dot", "aria-hidden": "true" }), t("multi.working"))
         : asking ? h("span", { class: "multi-state asking", title: t("multi.asking") }, h("span", { class: "chat-quick-dot", "aria-hidden": "true" }), t("multi.asking"))

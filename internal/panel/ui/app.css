@@ -2743,3 +2743,44 @@ a.site-chip:hover { border-color: var(--border-strong); color: var(--text); text
   .multi-add .label { display: none; }
   .multi-when { display: none; }
 }
+
+/* ---------- favourites, emptying, compaction ---------- */
+.chat-star.on { color: var(--warn); }
+.chat-star.on .ico path { fill: currentColor; }
+.multi-row .multi-star { color: var(--warn); display: inline-flex; vertical-align: -2px; margin-right: 6px; }
+.multi-row .multi-star .ico path { fill: currentColor; }
+.chat-compact-line { display: flex; align-items: center; gap: 10px; margin: 18px 0; color: var(--text-2); font-size: 12.5px; }
+.chat-compact-line .rule { flex: 1; height: 1px; background: var(--border); }
+.chat-compact-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); white-space: nowrap; }
+.chat-compact-pill .ico { color: var(--accent); }
+.chat-compact-line.live .chat-compact-pill { border-color: var(--accent); color: var(--accent); }
+.chat-compact-line.live .chat-compact-pill .ico { animation: pulse 1.2s ease-in-out infinite; }
+.chat-compact-line.bad .chat-compact-pill { border-color: var(--bad); color: var(--bad); }
+.compact-dlg { display: flex; flex-direction: column; gap: 14px; min-width: min(460px, 100%); }
+.compact-dlg .dim { margin: 0; }
+.compact-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.compact-stat { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: var(--radius); background: var(--surface-2); border: 1px solid var(--border); }
+.compact-stat strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+.compact-meter { height: 8px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.compact-meter > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .6s ease; }
+.compact-meter.before > span { background: var(--text-3); }
+.compact-meter.after > span { background: var(--ok); }
+.compact-meter.empty { background: repeating-linear-gradient(90deg, var(--surface-3) 0 6px, transparent 6px 10px); }
+.compact-dlg .notice { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--radius); background: var(--warn-soft); color: var(--warn); font-size: 13px; }
+.compact-run { display: flex; align-items: center; gap: 14px; }
+.compact-run .grow { flex: 1; min-width: 0; }
+.compact-spinner { width: 46px; height: 46px; flex: none; display: grid; place-items: center; border-radius: 50%; color: var(--accent); background: var(--accent-soft); position: relative; }
+.compact-spinner::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 3px solid transparent; border-top-color: var(--accent); animation: spin 1s linear infinite; }
+.compact-spinner.ok { color: var(--ok); background: var(--ok-soft); }
+.compact-spinner.bad { color: var(--bad); background: var(--bad-soft); }
+.compact-spinner.ok::after, .compact-spinner.bad::after { display: none; }
+.compact-progress { height: 10px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.compact-progress > span { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--accent-strong)); transition: width .25s linear; }
+.compact-times { display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; }
+.compact-elapsed { font-size: 20px; }
+.compact-compare { display: flex; flex-direction: column; gap: 10px; }
+.compact-row { display: grid; grid-template-columns: 64px 1fr auto; align-items: center; gap: 12px; }
+.compact-row strong { font-variant-numeric: tabular-nums; min-width: 110px; text-align: right; }
+.compact-saved { margin: 0; padding: 10px 12px; border-radius: var(--radius); background: var(--ok-soft); color: var(--ok); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .compact-spinner::after, .chat-compact-line.live .chat-compact-pill .ico { animation: none; } }
+@media (max-width: 640px) { .compact-stats { grid-template-columns: 1fr; } .compact-row strong { min-width: 0; } }

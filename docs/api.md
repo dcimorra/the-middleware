@@ -381,6 +381,10 @@ commands it ran), site, call to the house and refusal is a line of
 | DELETE | `/autopilot/chats/{id}` | as above |
 | POST | `/autopilot/chats/{id}/stop` | as above |
 | POST | `/autopilot/chats/{id}/send-now` | as above |
+| POST | `/autopilot/chats/{id}/pin` | as above |
+| POST | `/autopilot/chats/{id}/clear` | as above |
+| GET | `/autopilot/chats/{id}/compact` | as above |
+| POST | `/autopilot/chats/{id}/compact` | as above |
 | POST | `/autopilot/chats/{id}/reap` | as above |
 | GET | `/autopilot/chats/{id}/export` | as above |
 | GET | `/autopilot/chats/{id}/processes` | as above |
@@ -419,6 +423,10 @@ Autonomous agents the operator creates (`internal/crew`, [crew.md](crew.md)), ea
 | DELETE | `/crew/{agent}/chats/{id}` | as above |
 | POST | `/crew/{agent}/chats/{id}/stop` | as above |
 | POST | `/crew/{agent}/chats/{id}/send-now` | as above |
+| POST | `/crew/{agent}/chats/{id}/pin` | as above |
+| POST | `/crew/{agent}/chats/{id}/clear` | as above |
+| GET | `/crew/{agent}/chats/{id}/compact` | as above |
+| POST | `/crew/{agent}/chats/{id}/compact` | as above |
 | POST | `/crew/{agent}/chats/{id}/reap` | as above |
 | GET | `/crew/{agent}/chats/{id}/export` | as above |
 | GET | `/crew/{agent}/chats/{id}/processes` | as above |
@@ -700,6 +708,10 @@ through the manifest; these routes are what the panel reads beside them.
 | POST | `/sites/{domain}/chat` | `{text, model?, provider?}` → `{turn_id}`; `provider` runs this message with that agent instead of the manifest's (each agent keeps its own session in the conversation, and the one that comes in is told what was said while it was away); progress on `/events/stream` as `agent.*`; 409 while a turn runs in this conversation; 429 when the house, or the provider, has no free slot (the message says how many of how many; `agent.capacity` is emitted with the numbers); 413 for a message its agent cannot be started with (Claude and Codex read it on their standard input, of any length; the other agents take it as an argument, which the kernel stops at 128 KiB): the same answer however often it is asked |
 | POST | `/sites/{domain}/chat/stop` | → `{ok}`; 409 when nothing runs |
 | POST | `/sites/{domain}/chat/send-now` | cut the running turn so the queued messages go now; its words stay as its answer → `{ok}`; 409 when nothing runs or nothing is queued |
+| POST | `/sites/{domain}/chat/pin` | `{pinned}` → `{pinned}`: a favourite is listed first and kept when every conversation is deleted at once (`DELETE …/chats`, `DELETE /agents/chats`) |
+| POST | `/sites/{domain}/chat/clear` | empties the conversation and keeps it (title, `sites`, `pinned`, agent and model): the next message starts a new session, and it stays listed with no message → `{ok}`; 409 while a turn runs |
+| GET | `/sites/{domain}/chat/compact` | → `{can, why?, provider, before, window?, seconds, running?, started?}`: whether its agent can compact its session (Claude Code can; `why` says why not), the session's size in tokens as the last turn left it, and how many seconds a compaction should take (from this conversation's past ones, or from the size) |
+| POST | `/sites/{domain}/chat/compact` | compacts the agent's session as a turn of its own (the operator's side has `command: "compact"`, the agent's `compact: {before, after?, window?, seconds}`) → `{turn_id}`; `agent.compact` says the sizes as the agent reports them and `agent.done` carries `compact`. 400 when there is nothing to compact, 409 while a turn runs |
 | DELETE | `/sites/{domain}/chat` | → `{ok}` (new conversation) |
 | POST | `/sites/{domain}/chat/reap` | → `{killed}`; stops the turn and kills everything the conversation left running (setsid escapes included) |
 | GET | `/sites/{domain}/chat/export` | → a JSON file to download (`Content-Disposition: attachment`): `{exported, version, conversation}`, the conversation with every turn, its steps and its subagents' |
@@ -716,6 +728,10 @@ through the manifest; these routes are what the panel reads beside them.
 | DELETE | `/sites/{domain}/chats/{id}` | → `{ok}` |
 | POST | `/sites/{domain}/chats/{id}/stop` | as above |
 | POST | `/sites/{domain}/chats/{id}/send-now` | as above |
+| POST | `/sites/{domain}/chats/{id}/pin` | as above |
+| POST | `/sites/{domain}/chats/{id}/clear` | as above |
+| GET | `/sites/{domain}/chats/{id}/compact` | as above |
+| POST | `/sites/{domain}/chats/{id}/compact` | as above |
 | POST | `/sites/{domain}/chats/{id}/reap` | as above |
 | GET | `/sites/{domain}/chats/{id}/export` | as above |
 | GET | `/sites/{domain}/chats/{id}/processes` | as above |
@@ -731,6 +747,10 @@ through the manifest; these routes are what the panel reads beside them.
 | DELETE | `/chat/middleware/chats/{id}` | as for a site, for the house's conversations |
 | POST | `/chat/middleware/chats/{id}/stop` | as for a site, for the house's conversations |
 | POST | `/chat/middleware/chats/{id}/send-now` | as above |
+| POST | `/chat/middleware/chats/{id}/pin` | as above |
+| POST | `/chat/middleware/chats/{id}/clear` | as above |
+| GET | `/chat/middleware/chats/{id}/compact` | as above |
+| POST | `/chat/middleware/chats/{id}/compact` | as above |
 | POST | `/chat/middleware/chats/{id}/reap` | as for a site, for the house's conversations |
 | GET | `/chat/middleware/chats/{id}/export` | as for a site, for the house's conversations |
 | GET | `/chat/middleware/chats/{id}/processes` | as for a site, for the house's conversations |
@@ -743,6 +763,10 @@ through the manifest; these routes are what the panel reads beside them.
 | DELETE | `/chat/middleware` | as above |
 | POST | `/chat/middleware/stop` | as above |
 | POST | `/chat/middleware/send-now` | as above |
+| POST | `/chat/middleware/pin` | as above |
+| POST | `/chat/middleware/clear` | as above |
+| GET | `/chat/middleware/compact` | as above |
+| POST | `/chat/middleware/compact` | as above |
 | POST | `/chat/middleware/reap` | as above |
 | GET | `/chat/middleware/export` | as above |
 | GET | `/chat/middleware/processes` | as above |

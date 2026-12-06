@@ -254,6 +254,8 @@ func (s *Server) registerChats(m *chat.Manager, base string, domainOf func(*http
 			out = append(out, sm)
 		}
 		sort.SliceStable(out, func(i, j int) bool { return out[i].Updated.After(out[j].Updated) })
+		// The favourites first, each group the last used first.
+		sort.SliceStable(out, func(i, j int) bool { return out[i].Pinned && !out[j].Pinned })
 		if isTrue(r.URL.Query().Get("main")) {
 			if sm, ok := m.Main(domain); ok {
 				out = append(out, sm)
@@ -368,6 +370,60 @@ func (s *Server) registerChat(m *chat.Manager, p string, name func(*http.Request
 			WriteJSON(w, http.StatusAccepted, map[string]any{"queued": true})
 			return Handled, nil
 		}
+		if err != nil {
+			return nil, chatError(err)
+		}
+		return map[string]string{"turn_id": id}, nil
+	})
+	s.Handle("POST", p+"/pin", "Mark the conversation a favourite (body: {pinned: true|false}): listed first, and kept when every conversation is deleted at once", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		domain, err := name(r)
+		if err != nil {
+			return nil, err
+		}
+		var body struct {
+			Pinned bool `json:"pinned"`
+		}
+		if err := ReadJSON(r, &body); err != nil {
+			return nil, err
+		}
+		if err := m.Pin(domain, body.Pinned); err != nil {
+			return nil, chatError(err)
+		}
+		return map[string]bool{"pinned": body.Pinned}, nil
+	})
+	s.Handle("POST", p+"/clear", "Empty the conversation and keep it: its title, sites, favourite mark, agent and model stay; the next message starts a new session. 409 while a turn runs", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		domain, err := name(r)
+		if err != nil {
+			return nil, err
+		}
+		if err := m.Clear(domain); err != nil {
+			return nil, chatError(err)
+		}
+		return OK, nil
+	})
+	s.Handle("GET", p+"/compact", "Whether the conversation's agent session can be compacted, its size now in tokens and how long a compaction should take", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		domain, err := name(r)
+		if err != nil {
+			return nil, err
+		}
+		plan, err := m.PlanCompact(domain)
+		if err != nil {
+			return nil, chatError(err)
+		}
+		return plan, nil
+	})
+	s.Handle("POST", p+"/compact", "Compact the agent's session as a turn of its own; agent.compact and agent.done say its size before and after. 409 while a turn runs, 400 when there is nothing to compact", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		domain, err := name(r)
+		if err != nil {
+			return nil, err
+		}
+		if c, err := m.Conversation(domain); err == nil && c.Origin == chat.OriginSite {
+			return nil, Errorf(http.StatusConflict, "this conversation belongs to the site's code")
+		}
+		if c := auth.FromContext(r.Context()); c.Delegate() && !delegateReaches(c, r, m.Reach(domain)) {
+			return nil, Errorf(http.StatusForbidden, "this conversation works on sites your access does not include")
+		}
+		id, err := m.Compact(domain)
 		if err != nil {
 			return nil, chatError(err)
 		}
@@ -498,6 +554,8 @@ func chatError(err error) error {
 		return Errorf(http.StatusRequestEntityTooLarge, "%s", msg)
 	case strings.HasSuffix(msg, "no such site"), strings.HasSuffix(msg, "is not a domain"):
 		return Errorf(http.StatusNotFound, "%s", msg)
+	case errors.Is(err, chat.ErrNoCompact):
+		return Errorf(http.StatusBadRequest, "%s", msg)
 	case errors.Is(err, chat.ErrSites):
 		return Errorf(http.StatusBadRequest, "%s", msg)
 	case msg == "empty message":

@@ -218,6 +218,9 @@ type Summary struct {
 	Running bool      `json:"running"`
 	// Sites are the other sites it works on (multisite.go).
 	Sites []string `json:"sites,omitempty"`
+	// Pinned is a favourite; Cleared, when it was last emptied.
+	Pinned  bool      `json:"pinned,omitempty"`
+	Cleared time.Time `json:"cleared,omitzero"`
 	// Domain is set on one kept in another site, listed here because it
 	// works on this one too: the panel opens it there.
 	Domain string `json:"domain,omitempty"`
@@ -235,7 +238,7 @@ func (m *Manager) summaryOf(name string, c Conversation) Summary {
 // takes the manager's lock: scan reads files under its own.
 func summarize(name string, c Conversation) Summary {
 	_, id := split(name)
-	sm := Summary{Name: name, ID: id, Origin: c.Origin, Title: c.Title, Tools: c.Tools, Created: c.Created, Updated: c.Created, Turns: len(c.Turns), Hidden: c.Hidden, Sites: c.Sites}
+	sm := Summary{Name: name, ID: id, Origin: c.Origin, Title: c.Title, Tools: c.Tools, Created: c.Created, Updated: c.Created, Turns: len(c.Turns), Hidden: c.Hidden, Sites: c.Sites, Pinned: c.Pinned, Cleared: c.Cleared}
 	if sm.Origin == "" {
 		sm.Origin = OriginPanel
 	}
@@ -362,7 +365,7 @@ func (m *Manager) List(domain string) []Summary {
 		// A panel conversation that never got a message is not one yet:
 		// the panel opens it when the first message goes, and the empty
 		// ones older panels left behind are not listed as if they were.
-		if sm.Origin != OriginSite && sm.Turns == 0 && !sm.Running {
+		if sm.Origin != OriginSite && sm.Turns == 0 && !sm.Running && !sm.Pinned && sm.Cleared.IsZero() {
 			continue
 		}
 		out = append(out, sm)
@@ -419,7 +422,7 @@ func (m *Manager) listed(file, name string) (Summary, bool) {
 // and false when it has no message yet.
 func (m *Manager) Main(domain string) (Summary, bool) {
 	var c Conversation
-	if fsx.ReadJSON(m.file(domain), &c) != nil || (len(c.Turns) == 0 && !m.Running(domain)) {
+	if fsx.ReadJSON(m.file(domain), &c) != nil || (len(c.Turns) == 0 && !m.Running(domain) && !kept(c)) {
 		return Summary{}, false
 	}
 	return m.summaryOf(domain, c), true
@@ -468,7 +471,15 @@ func (m *Manager) Purge(domain string) (int, error) {
 		if fsx.ReadJSON(filepath.Join(m.opts.Root, "data", "chat", domain, e.Name()), &c) == nil && c.Origin == OriginSite {
 			door[name] = true
 		}
+		if c.Pinned {
+			// A favourite is kept: what the operator marked to keep is
+			// not swept with the rest.
+			continue
+		}
 		names = append(names, name)
+	}
+	if main := m.load(domain); main.Pinned {
+		names = names[1:]
 	}
 	// Under the lock a turn cannot start between the check and the
 	// removal: Send takes the same lock to claim its slot.
@@ -706,8 +717,10 @@ type askState struct {
 	mod    time.Time
 	asking bool
 	title  string
-	// sites are a conversation's other sites (multisite.go).
-	sites []string
+	// sites are a conversation's other sites (multisite.go); pinned a
+	// favourite, kept one listed with no message (kept).
+	sites        []string
+	pinned, kept bool
 	// What the bar's recent list needs, read with the rest: the origin
 	// (a site's own are not the operator's to come back to), how many
 	// turns and the last one's time, which is when it was last used.
@@ -749,6 +762,7 @@ func (m *Manager) scan() map[string]askState {
 			a.title, a.origin, a.turns, a.updated = sm.Title, sm.Origin, sm.Turns, sm.Updated
 			a.asking = c.Origin != OriginSite && len(c.Turns) > 0 && len(c.Turns[len(c.Turns)-1].Questions) > 0
 			a.sites = c.Sites
+			a.pinned, a.kept = c.Pinned, kept(c)
 		}
 		m.asks[f] = a
 	}
@@ -902,6 +916,14 @@ func (m *Manager) PurgeAll() (purged, busy int, err error) {
 		}
 	}
 	per := map[string]int{}
+	// The favourites stay, as in Purge.
+	unpinned := names[:0]
+	for _, name := range names {
+		if !m.load(name).Pinned {
+			unpinned = append(unpinned, name)
+		}
+	}
+	names = unpinned
 	for _, name := range names {
 		// Under the lock, one by one: a turn cannot start between the
 		// check and the removal (Send takes the same lock to claim its
@@ -935,7 +957,8 @@ func (m *Manager) PurgeAll() (purged, busy int, err error) {
 type MultiChat struct {
 	RecentChat
 	// Sites are the other sites it works on, beside Domain.
-	Sites []string `json:"sites"`
+	Sites  []string `json:"sites"`
+	Pinned bool     `json:"pinned,omitempty"`
 }
 
 // Multi is every conversation of several sites of this node, the last
@@ -949,11 +972,11 @@ func (m *Manager) Multi() []MultiChat {
 			continue
 		}
 		r, busy := m.running[name]
-		if !busy && a.turns == 0 {
+		if !busy && a.turns == 0 && !a.kept {
 			continue
 		}
 		domain, id := split(name)
-		c := MultiChat{RecentChat: RecentChat{WaitingChat: WaitingChat{Name: name, Domain: domain, ID: id, Title: a.title, Updated: a.updated}, Turns: a.turns, Running: busy, Asking: a.asking && !busy}, Sites: append([]string(nil), a.sites...)}
+		c := MultiChat{RecentChat: RecentChat{WaitingChat: WaitingChat{Name: name, Domain: domain, ID: id, Title: a.title, Updated: a.updated}, Turns: a.turns, Running: busy, Asking: a.asking && !busy}, Sites: append([]string(nil), a.sites...), Pinned: a.pinned}
 		if busy && r.started.After(c.Updated) {
 			c.Updated = r.started
 		}
@@ -961,6 +984,9 @@ func (m *Manager) Multi() []MultiChat {
 	}
 	m.mu.Unlock()
 	sort.Slice(out, func(i, j int) bool {
+		if out[i].Pinned != out[j].Pinned {
+			return out[i].Pinned
+		}
 		if !out[i].Updated.Equal(out[j].Updated) {
 			return out[i].Updated.After(out[j].Updated)
 		}
@@ -980,7 +1006,7 @@ func (m *Manager) Including(domain string) []Summary {
 		}
 		for _, d := range c.Sites {
 			if d == domain {
-				out = append(out, Summary{Name: c.Name, ID: c.ID, Origin: OriginPanel, Title: c.Title, Updated: c.Updated, Turns: c.Turns, Running: c.Running, Sites: c.Sites, Domain: c.Domain})
+				out = append(out, Summary{Name: c.Name, ID: c.ID, Origin: OriginPanel, Title: c.Title, Updated: c.Updated, Turns: c.Turns, Running: c.Running, Sites: c.Sites, Domain: c.Domain, Pinned: c.Pinned})
 				break
 			}
 		}

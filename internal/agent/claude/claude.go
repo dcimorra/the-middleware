@@ -94,6 +94,11 @@ func (p *Provider) Available() (bool, string) {
 // Models implements agent.Provider.
 func (p *Provider) Models() []string { return append([]string(nil), p.cfg.Models...) }
 
+// CompactPrompt is Claude Code's own command: run as a turn's prompt on
+// a resumed session it summarizes the session in place, and the stream
+// says so with a compact_boundary line (agent.Compacter).
+func (p *Provider) CompactPrompt() string { return "/compact" }
+
 // DefaultModels are the aliases offered when the module names none: every
 // family the CLI has an alias for. Fable was missing until alpha.135 and
 // could not be picked anywhere (module model, user limits, a site's door),
@@ -396,6 +401,13 @@ type line struct {
 	// "ui.render"}), and with a struct here the whole line failed to
 	// decode and was shown in the chat as the agent's words.
 	Event json.RawMessage `json:"event"`
+	// CompactMetadata is a compact_boundary's: the session's tokens
+	// before and, on newer CLIs, after.
+	CompactMetadata *struct {
+		Trigger    string `json:"trigger"`
+		PreTokens  int    `json:"pre_tokens"`
+		PostTokens int    `json:"post_tokens"`
+	} `json:"compact_metadata"`
 }
 
 // streamEvent is what a stream_event's Event holds.
@@ -543,6 +555,20 @@ func (p *parser) Line(raw string) ([]agent.Event, bool) {
 		}
 		return evs, false
 	case "system":
+		if l.Subtype == "compact_boundary" {
+			ev := agent.Event{Kind: agent.KindCompact, SessionID: p.sessionID}
+			if md := l.CompactMetadata; md != nil {
+				ev.Context, ev.After, ev.Text = md.PreTokens, md.PostTokens, md.Trigger
+			}
+			if ev.After > 0 {
+				// What the session holds now: the result that follows
+				// reports this, not the last call before the summary.
+				p.context = ev.After
+			} else {
+				p.context = 0
+			}
+			return []agent.Event{ev}, false
+		}
 		if l.Subtype == "task_started" && l.TaskID != "" {
 			if waitedFor[p.tools[l.ToolUseID]] || l.TaskType == "local_agent" || l.TaskType == "local_workflow" || l.TaskType == "remote_agent" {
 				if p.waiting == nil {

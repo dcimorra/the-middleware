@@ -54,6 +54,10 @@ func sessionFor(c Conversation, provider string) (session, catchUp string) {
 	var b strings.Builder
 	b.WriteString("This conversation went on with another agent while you were not in it. What was said since you last answered, for context (the operator's next message comes after it):\n\n")
 	for _, t := range missed {
+		if t.Command != "" {
+			// A compaction is the other agent's own business.
+			continue
+		}
 		who := "Operator"
 		if t.Role != "user" {
 			who = "Agent (" + agentOf(c, t) + ")"

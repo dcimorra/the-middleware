@@ -58,6 +58,23 @@ export function chatTab(domain) {
   // all at once. Otherwise they live for days and nobody sees them.
   const procsBtn = h("button", { type: "button", class: "btn ghost sm" }, icon("list"), t("chat.processes"));
   const exportBtn = h("button", { type: "button", class: "btn ghost sm", title: t("chat.exportHint") }, icon("download"), t("chat.export"));
+  // A favourite is listed first and survives "delete them all"; emptying
+  // keeps the conversation (its title, its sites) with no message;
+  // compacting shrinks the agent's session and says by how much.
+  const pinBtn = h("button", { type: "button", class: "btn ghost sm" }, icon("star"), h("span", null, t("chat.pin")));
+  const clearBtn = h("button", { type: "button", class: "btn ghost sm", title: t("chat.clearHint") }, icon("eraser"), t("chat.clear"));
+  const compactBtn = h("button", { type: "button", class: "btn ghost sm", title: t("chat.compactHint") }, icon("shrink"), t("chat.compact"));
+  const star = h("button", { type: "button", class: "chat-round ghost chat-star", "aria-pressed": "false", "aria-label": t("chat.pin"), title: t("chat.pin") }, icon("star"));
+  let pinned = false;
+  function showPinned(on) {
+    pinned = Boolean(on);
+    star.classList.toggle("on", pinned);
+    star.setAttribute("aria-pressed", String(pinned));
+    const label = t(pinned ? "chat.unpin" : "chat.pin");
+    star.title = label;
+    star.setAttribute("aria-label", label);
+    pinBtn.lastChild.textContent = label;
+  }
   const status = h("span", { class: "small muted", role: "status" });
   const capacity = h("span", { class: "small muted chat-capacity", title: t("chat.capacityTitle") });
   // Attachments go with the next message; they are kept in the site's own
@@ -134,13 +151,21 @@ export function chatTab(domain) {
     clear(picker);
     const curID = idOf(cur);
     if (!list.some((c) => c.id === curID && !c.domain)) picker.append(h("option", { value: curID, "data-origin": cur.origin }, t("chat.newDraft")));
+    // The favourites in a group of their own, on top: a native list has
+    // no room for an icon, and a group says it without one.
+    const favs = list.filter((c) => c.pinned);
+    const favGroup = favs.length ? h("optgroup", { label: t("chat.favourites") }) : null;
+    const restGroup = favs.length && favs.length < list.length ? h("optgroup", { label: t("chat.others") }) : null;
+    if (favGroup) picker.append(favGroup);
+    if (restGroup) picker.append(restGroup);
     for (const c of list) {
       // A conversation of several sites says how many more it works on;
       // one kept in another site says where, and opens there.
       const others = (c.sites || []).length;
       const where = c.domain ? " · " + t("chat.keptIn", { site: c.domain }) : others ? " · " + t(others === 1 ? "chat.plusSite" : "chat.plusSites", { n: others }) : "";
       const label = (c.origin === "site" ? t("chat.fromSite") + " · " : "") + (c.title || t("chat.untitled")) + where + (c.running ? " · " + t("chat.pickerRunning") : "");
-      picker.append(h("option", { value: c.domain ? "@" + c.domain + "#" + c.id : c.id, "data-origin": c.origin, title: c.updated ? new Date(c.updated).toLocaleString() : "" }, label));
+      const opt = h("option", { value: c.domain ? "@" + c.domain + "#" + c.id : c.id, "data-origin": c.origin, title: c.updated ? new Date(c.updated).toLocaleString() : "" }, label);
+      (c.pinned ? favGroup : restGroup || picker).append(opt);
     }
     picker.value = curID;
     purge.hidden = list.length === 0;
@@ -203,7 +228,8 @@ export function chatTab(domain) {
   // while, it was stealing the room of what is used every message.
   const more = h("details", { class: "chat-menu" },
     h("summary", { class: "chat-round ghost", "aria-label": t("chat.more"), title: t("chat.more") }, icon("more", { stroke: 3 })),
-    h("div", { class: "chat-menu-list", role: "menu" }, ...(pilot ? [procsBtn, exportBtn] : [procsBtn, exportBtn, reset, purge])));
+    h("div", { class: "chat-menu-list", role: "menu" }, ...(pilot ? [compactBtn, procsBtn, exportBtn] : [pinBtn, compactBtn, clearBtn, procsBtn, exportBtn, reset, purge])));
+  if (pilot) star.hidden = true;
   if (pilot) newConv.hidden = true;
   more.addEventListener("click", (e) => { if (e.target.closest(".chat-menu-list button")) more.open = false; });
   const closeMenu = (e) => { if (more.open && !more.contains(e.target)) more.open = false; };
@@ -212,7 +238,7 @@ export function chatTab(domain) {
   // takes the reader back down, as in Claude's app; at the end it hides.
   const toEnd = h("button", { type: "button", class: "chat-round chat-to-end", hidden: true, "aria-label": t("chat.toEnd"), title: t("chat.toEnd") }, icon("arrowDown"));
   const el = h("div", { class: "chat" + (house ? " house" : "") },
-    h("div", { class: "chat-head" }, h("div", { class: "chat-title-wrap" }, picker, icon("chevronDown", { class: "chat-title-chev" })), h("div", { class: "chat-head-tools" }, newConv, more)),
+    h("div", { class: "chat-head" }, h("div", { class: "chat-title-wrap" }, picker, icon("chevronDown", { class: "chat-title-chev" })), h("div", { class: "chat-head-tools" }, star, newConv, more)),
     readonlyNote, sitesBar, tabs, h("div", { class: "chat-stage" }, views, toEnd), form);
   let agents = [];
   let running = null; // {turnEl, textEl, textBuf}
@@ -657,6 +683,8 @@ export function chatTab(domain) {
     try {
       const conv = cur.draft ? { turns: [] } : await api.get(cur.path);
       showSites(conv);
+      showPinned(conv.pinned);
+      compacting = Boolean(conv.compacting);
       clear(turns);
       if (conv.provider && [...provider.options].some((o) => o.value === conv.provider)) provider.value = conv.provider;
       fillModels();
@@ -665,6 +693,10 @@ export function chatTab(domain) {
       const keepTab = activeTab;
       resetAgents();
       list.forEach((tn, i) => {
+        // A compaction is a line across the conversation, not a message:
+        // the command and what it did, drawn once.
+        if (tn.command === "compact") { turns.append(compactLine(list[i + 1], conv.running && i === list.length - 1)); return; }
+        if (tn.compact && tn.role !== "error") return;
         const role = tn.role === "user" ? "user" : "agent";
         // Turns from before steps were kept show their words alone.
         const hasSteps = role !== "user" && (tn.steps || []).length;
@@ -686,7 +718,10 @@ export function chatTab(domain) {
       running = null;
       seen = { turn: "", seq: 0 };
       showTab(keepTab);
-      if (conv.running) {
+      if (conv.running && compacting) {
+        // The line above says it; no empty bubble of the agent's.
+        syncButtons();
+      } else if (conv.running) {
         begin();
         for (const lv of conv.live || []) handle({ type: lv.type, subject: cur.name, data: lv.data });
         // What was written while it runs, each message in the order it
@@ -784,6 +819,10 @@ export function chatTab(domain) {
   let seen = { turn: "", seq: 0 };
   function handle(ev) {
     if (ev.type === "agent.capacity") return;
+    if (compacting) {
+      if (/^agent\.(done|error|stopped)$/.test(ev.type)) { compacting = false; loadTurns(true); }
+      return;
+    }
     // Queued in another tab or device: the conversation says where it
     // goes. This tab's own send draws its bubble itself.
     if (ev.type === "agent.queued") { if (!sending) loadTurns(true); return; }
@@ -996,6 +1035,143 @@ export function chatTab(domain) {
       } }],
     });
   });
+  // ---- favourite, empty, compact ----
+  let compacting = false;
+  async function togglePin() {
+    if (cur.draft) { toast(t("chat.pinDraft")); return; }
+    const want = !pinned;
+    showPinned(want);
+    try { await api.post(`${cur.path}/pin`, { pinned: want }); toast(t(want ? "chat.pinned" : "chat.unpinned"), "ok"); fillPicker(); }
+    catch (err) { showPinned(!want); toastError(err); }
+  }
+  star.addEventListener("click", togglePin);
+  pinBtn.addEventListener("click", togglePin);
+  clearBtn.addEventListener("click", async () => {
+    if (cur.draft) return;
+    if (!(await confirm({ title: t("chat.clearQ"), body: t("chat.clearBody"), confirmLabel: t("chat.clear") }))) return;
+    try { await api.post(`${cur.path}/clear`); toast(t("chat.cleared"), "ok"); await loadTurns(); fillPicker(); } catch (err) { toastError(err); }
+  });
+
+  // Grouped always: Spanish leaves 9120 ungrouped beside 61.240.
+  const nf = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0, useGrouping: "always" });
+  const fmtTok = (n) => t("chat.tokens", { n: nf.format(n || 0) });
+  const fmtSecs = (sec) => {
+    sec = Math.max(0, Math.round(sec));
+    return sec < 60 ? t("chat.secs", { n: sec }) : t("chat.mins", { m: Math.floor(sec / 60), s: String(sec % 60).padStart(2, "0") });
+  };
+  // The line a compaction leaves in the conversation.
+  function compactLine(res, live) {
+    const c = res && res.compact;
+    let what = t("chat.compacted");
+    if (live) what = t("chat.compactingNow");
+    else if (res && res.role === "error") what = t("chat.compactFailed");
+    else if (c && c.after) what = t("chat.compactedFromTo", { before: fmtTok(c.before), after: fmtTok(c.after), pct: Math.round((1 - c.after / c.before) * 100) });
+    else if (c && c.before) what = t("chat.compactedFrom", { before: fmtTok(c.before) });
+    const el = h("div", { class: "chat-compact-line" + (live ? " live" : "") + (res && res.role === "error" ? " bad" : "") },
+      h("span", { class: "rule" }), h("span", { class: "chat-compact-pill" }, icon("shrink", { size: 14 }), h("span", null, what), c && c.seconds ? h("span", { class: "muted" }, " · " + fmtSecs(c.seconds)) : null), h("span", { class: "rule" }));
+    if (res && res.role === "error" && res.text) el.title = res.text;
+    return el;
+  }
+
+  // The modal: what the session holds and how long it should take, then
+  // the compaction at work against that estimate, then before and after.
+  async function compactDialog() {
+    if (cur.draft) { toast(t("chat.compactNothing")); return; }
+    let plan;
+    try { plan = await api.get(`${cur.path}/compact`); } catch (err) { toastError(err); return; }
+    const body = h("div", { class: "compact-dlg" });
+    const meter = (n, max, cls) => {
+      const pct = max ? Math.max(2, Math.min(100, (n / max) * 100)) : 0;
+      // Set through the CSSOM: a style attribute is what the CSP blocks.
+      const fill = h("span");
+      fill.style.width = pct + "%";
+      return h("div", { class: "compact-meter " + (cls || "") }, fill);
+    };
+    const stat = (label, value, sub) => h("div", { class: "compact-stat" }, h("span", { class: "small muted" }, label), h("strong", null, value), sub ? h("span", { class: "small muted" }, sub) : null);
+    const ofWindow = (n) => (plan.window && n ? t("chat.ofWindow", { pct: Math.round((n / plan.window) * 100), window: nf.format(plan.window) }) : "");
+    function showPlan() {
+      clear(body).append(...[
+        h("p", { class: "dim" }, t("chat.compactBody")),
+        h("div", { class: "compact-stats" },
+          stat(t("chat.compactNow"), plan.before ? fmtTok(plan.before) : t("chat.compactUnknown"), ofWindow(plan.before)),
+          stat(t("chat.compactEta"), "~" + fmtSecs(plan.seconds), plan.provider || "")),
+        plan.before && plan.window ? meter(plan.before, plan.window) : null,
+        plan.can ? null : h("div", { class: "notice warn" }, icon("alert", { size: 16 }), h("span", null, t("chat.compactCannot", { why: plan.why || "" })))].filter(Boolean));
+    }
+    let timer = null, unsub = null, started = 0, turnID = "";
+    function showRunning() {
+      const bar = h("span");
+      const elapsed = h("strong", { class: "compact-elapsed" }, fmtSecs(0));
+      const eta = h("span", { class: "small muted" }, t("chat.compactOf", { eta: fmtSecs(plan.seconds) }));
+      clear(body).append(
+        h("div", { class: "compact-run" },
+          h("div", { class: "compact-spinner", "aria-hidden": "true" }, icon("shrink", { size: 22 })),
+          h("div", { class: "grow" }, h("strong", null, t("chat.compactingNow")), h("div", { class: "small muted" }, plan.before ? t("chat.compactingSize", { before: fmtTok(plan.before) }) : t("chat.compactingWait")))),
+        h("div", { class: "compact-progress", role: "progressbar", "aria-label": t("chat.compactingNow") }, bar),
+        h("div", { class: "compact-times" }, elapsed, eta));
+      started = Date.now();
+      // Against the estimate, never full until it is done: past it, the
+      // bar slows down rather than lie that it finished.
+      const tick = () => {
+        const sec = (Date.now() - started) / 1000;
+        elapsed.textContent = fmtSecs(sec);
+        const k = sec / Math.max(1, plan.seconds);
+        bar.style.width = (k < 1 ? k * 90 : 90 + 8 * (1 - Math.exp(-(k - 1)))).toFixed(1) + "%";
+        if (sec > plan.seconds) eta.textContent = t("chat.compactLonger");
+      };
+      tick();
+      timer = setInterval(tick, 250);
+    }
+    function showDone(c) {
+      clearInterval(timer);
+      const before = (c && c.before) || plan.before, after = c && c.after;
+      const secs = (c && c.seconds) || (Date.now() - started) / 1000;
+      const top = Math.max(before || 0, after || 0, 1);
+      clear(body).append(
+        h("div", { class: "compact-run done" }, h("div", { class: "compact-spinner ok", "aria-hidden": "true" }, icon("check", { size: 22 })),
+          h("div", { class: "grow" }, h("strong", null, t("chat.compactDone")), h("div", { class: "small muted" }, t("chat.compactTook", { time: fmtSecs(secs) })))),
+        h("div", { class: "compact-compare" },
+          h("div", { class: "compact-row" }, h("span", { class: "small muted" }, t("chat.compactBefore")), meter(before, top, "before"), h("strong", null, before ? fmtTok(before) : "—")),
+          h("div", { class: "compact-row" }, h("span", { class: "small muted" }, t("chat.compactAfter")), after ? meter(after, top, "after") : h("div", { class: "compact-meter empty" }), h("strong", null, after ? fmtTok(after) : "—"))),
+        after && before ? h("p", { class: "compact-saved" }, t("chat.compactSaved", { pct: Math.round((1 - after / before) * 100), n: nf.format(before - after) })) : h("p", { class: "small muted" }, t("chat.compactNoAfter")));
+    }
+    function showFailed(msg) {
+      clearInterval(timer);
+      clear(body).append(h("div", { class: "compact-run" }, h("div", { class: "compact-spinner bad", "aria-hidden": "true" }, icon("alert", { size: 22 })),
+        h("div", { class: "grow" }, h("strong", null, t("chat.compactFailed")), h("div", { class: "small muted" }, msg || ""))));
+    }
+    showPlan();
+    let go = null;
+    const result = open({
+      title: t("chat.compactTitle"),
+      body,
+      buttons: [{ label: t("common.close"), value: null }, { label: t("chat.compactGo"), submit: true, primary: true }],
+      onSubmit: async (_f, showError) => {
+        if (!plan.can) { showError(t("chat.compactCannot", { why: plan.why || "" })); return false; }
+        showError("");
+        const r = await api.post(`${cur.path}/compact`);
+        turnID = r.turn_id;
+        compacting = true;
+        go.hidden = true;
+        const name = cur.name;
+        unsub = onEvent("agent.", (ev) => {
+          if (ev.subject !== name || (ev.data && ev.data.turn_id && ev.data.turn_id !== turnID)) return;
+          if (ev.type === "agent.done") { showDone(ev.data && ev.data.compact); unsub(); unsub = null; }
+          else if (ev.type === "agent.error") { showFailed(ev.message); unsub(); unsub = null; }
+        });
+        showRunning();
+        loadTurns(true);
+        return false;
+      },
+    });
+    go = body.closest("dialog") && body.closest("dialog").querySelector("button[type=submit]");
+    if (go && !plan.can) go.disabled = true;
+    await result;
+    clearInterval(timer);
+    if (unsub) unsub();
+  }
+  compactBtn.addEventListener("click", () => { compactDialog(); });
+
   reset.addEventListener("click", async () => {
     if (!(await confirm({ title: t("chat.newQ"), body: t("chat.newBody"), confirmLabel: t("chat.new") }))) return;
     try { await api.del(cur.path); await loadTurns(); } catch (err) { toastError(err); }

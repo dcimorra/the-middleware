@@ -37,7 +37,18 @@ const (
 	// as a KindText when the message ends; a delta is not part of the
 	// conversation and a consumer that does not show it loses nothing.
 	KindDelta = "delta"
+	// KindCompact is the session compacted: Context is its size before,
+	// in tokens, and After after, when the CLI said (0 when it did not).
+	KindCompact = "compact"
 )
+
+// Compacter is a provider that compacts a session on demand: a turn whose
+// prompt is CompactPrompt() summarizes the session in place and answers
+// with a KindCompact event. Providers without it are not offered the
+// panel's button.
+type Compacter interface {
+	CompactPrompt() string
+}
 
 // Event is one thing the agent did or said.
 type Event struct {
@@ -68,6 +79,8 @@ type Event struct {
 	// fresh session before the CLI compacts this one behind its back.
 	Context int `json:"context,omitempty"`
 	Window  int `json:"window,omitempty"`
+	// After is a KindCompact's size of the session once compacted.
+	After int `json:"after,omitempty"`
 }
 
 // Request is one turn.

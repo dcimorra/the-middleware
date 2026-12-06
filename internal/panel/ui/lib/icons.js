@@ -61,6 +61,12 @@ const PATHS = {
   key: "M14.5 3.5a6 6 0 0 0-5.7 7.9L3 17.2V21h3.8l1.4-1.4V17h2.6l1.6-1.6a6 6 0 1 0 2.1-11.9Zm2 4a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z",
   terminal: "m5 7 5 5-5 5m8 0h6",
   chat: "M4 5h16v11h-9l-4 3.5V16H4z",
+  // A favourite.
+  star: "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z",
+  // Emptying a conversation and keeping it.
+  eraser: "M7 21h13M5.6 15.6l8.5-8.5a2 2 0 0 1 2.8 0l2.1 2.1a2 2 0 0 1 0 2.8L12 19H8.5l-2.9-2.9a1 1 0 0 1 0-1.4zM9.5 11.7l4.9 4.9",
+  // Compacting: two arrows pressing inwards.
+  shrink: "M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5M9 9 4 4M15 9l5-5M9 15l-5 5M15 15l5 5",
   // Two conversations, one behind the other: a conversation of several sites.
   chats: "M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2zM18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1",
   file: "M6 3h8l4 4v14H6zm8 0v4h4",
