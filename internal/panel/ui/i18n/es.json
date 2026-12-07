@@ -3027,5 +3027,12 @@
   "staging.isImported": "Este sitio es una copia de prueba de {of}, importada desde {node}.",
   "staging.importedHint": "Producción vive en ese nodo, así que desde aquí no se pasa a producción ni se vuelve a copiar. Sus backups llegaron con ella, con las copias programadas apagadas: restaura una para llenar las bases de datos.",
   "staging.toBackups": "Ir a backups",
-  "export.tasks": "Tareas: {tasks} (llegan apagadas, para que no se ejecuten dos veces)"
+  "export.tasks": "Tareas: {tasks} (llegan apagadas, para que no se ejecuten dos veces)",
+  "export.title": "Exportar {domain}",
+  "export.packing": "Empaquetando la exportación en su nodo…",
+  "export.packed": "Empaquetado {size}…",
+  "export.get": "Descargar ({size})",
+  "export.copyLink": "Copiar enlace",
+  "export.ready": "{file} está listo.",
+  "export.linkHint": "El enlace funciona sin iniciar sesión, en cualquier navegador, hasta {when}; después el fichero se borra. Quien lo tenga tiene el sitio y sus secretos."
 }

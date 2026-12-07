@@ -232,7 +232,57 @@ export async function copyToNode(domain, otherNodes) {
   if (made) await resultDialog(made.node, made.job);
 }
 
-// exportEntry is the menu entry that downloads the site's export.
-export function exportEntry(href, domain) {
-  return { label: t("export.download"), icon: "download", href, download: `${domain}.export.tar.gz`, title: t("export.downloadHint") };
+// standalone says the panel runs as an app from the home screen, where a
+// link with download does nothing (an iPhone's) and the system browser
+// is what downloads.
+function standalone() {
+  return window.navigator.standalone === true || (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+}
+
+// exportDialog has the site's node pack its export into a file, shows
+// how it goes, and gives the link to download it: one that needs no
+// session, so the phone's browser, or another machine, can open it.
+async function exportDialog(domain) {
+  const stage = h("div", { class: "stack-sm" });
+  const path = `/sites/${enc(domain)}/export/prepare`;
+  const node = currentNode();
+  let stop = false;
+  const run = (async () => {
+    const line = h("p", { class: "small" }, t("export.packing"));
+    append(clear(stage), [line]);
+    try {
+      let j = await api.post(path, {});
+      while (!j.done && !stop) {
+        await sleep(1000);
+        j = await api.get(path);
+        line.textContent = t("export.packed", { size: fmtBytes(j.bytes || 0) });
+      }
+      if (stop) return;
+      if (j.error) { clear(stage).append(notice("bad", j.error)); return; }
+      const href = "/api/v1" + (node ? `/nodes/${encodeURIComponent(node)}` : "") + j.path;
+      const full = location.origin + href;
+      const a = h("a", { class: "btn primary", href, download: j.file, target: standalone() ? "_blank" : null, rel: "noopener" }, t("export.get", { size: fmtBytes(j.bytes || 0) }));
+      const copy = h("button", { type: "button", class: "btn" }, t("export.copyLink"));
+      copy.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(full); copy.textContent = t("door.copied"); } catch { /* the link is on screen */ }
+      });
+      append(clear(stage), [
+        h("p", null, t("export.ready", { file: j.file })),
+        h("div", { class: "row-actions" }, a, copy),
+        h("p", { class: "small muted" }, t("export.linkHint", { when: fmtTime(j.expires) })),
+      ]);
+    } catch (e) { clear(stage).append(notice("bad", e.message || String(e))); }
+  })();
+  await open({
+    title: t("export.title", { domain }),
+    body: [h("p", { class: "dim" }, t("export.downloadHint")), stage],
+    buttons: [{ label: t("common.close"), value: null }],
+  });
+  stop = true;
+  await run;
+}
+
+// exportEntry is the menu entry that exports the site.
+export function exportEntry(domain) {
+  return { label: t("export.download"), icon: "download", onClick: () => exportDialog(domain), title: t("export.downloadHint") };
 }

@@ -3027,5 +3027,12 @@
   "staging.isImported": "This site is a test copy of {of}, imported from {node}.",
   "staging.importedHint": "Production lives on that node, so nothing here promotes to it or copies it again. Its backups came with it, scheduled copies off: restore one to fill the databases.",
   "staging.toBackups": "Go to backups",
-  "export.tasks": "Tasks: {tasks} (they arrive turned off, so they do not run twice)"
+  "export.tasks": "Tasks: {tasks} (they arrive turned off, so they do not run twice)",
+  "export.title": "Export {domain}",
+  "export.packing": "Packing the export on its node…",
+  "export.packed": "Packed {size}…",
+  "export.get": "Download ({size})",
+  "export.copyLink": "Copy link",
+  "export.ready": "{file} is ready.",
+  "export.linkHint": "The link works without signing in, in any browser, until {when}; then the file is deleted. Whoever has it has the site and its secrets."
 }

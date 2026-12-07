@@ -626,7 +626,7 @@ function overviewTab(domain) {
       folded.push({ label: t("site.download"), icon: "download", href: apiURL(`/sites/${enc(domain)}/download.zip`), download: `${domain}.zip`, title: t("site.downloadHint") });
       // The whole site for another node: manifest, folder, the copies of
       // its databases; imported there as a test copy (site-import.js).
-      if (!(m.replica)) folded.push(exportEntry(apiURL(`/sites/${enc(domain)}/export`), domain));
+      if (!(m.replica)) folded.push(exportEntry(domain));
       if (otherNodes.length && !m.replica) folded.push({ label: t("export.copy"), icon: "copy", onClick: () => copyToNode(domain, otherNodes) });
       if (!project) folded.push({ label: t("site.rename"), icon: "edit", onClick: rename });
       folded.push({ label: t("site.exec"), icon: "terminal", onClick: runCommand });

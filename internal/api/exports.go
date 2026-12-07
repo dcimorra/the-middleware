@@ -102,6 +102,8 @@ type exportJobs struct {
 	mu      sync.Mutex
 	imports map[string]*importJob
 	sends   map[string]*exportSend
+	// prepared are the exports packed into a file for a link, by site.
+	prepared map[string]*preparedExport
 }
 
 var importIDRe = regexp.MustCompile(`^[a-f0-9]{16}$`)
@@ -146,6 +148,7 @@ func (s *Server) RegisterExports(keeper bundle.Keeper) {
 		s.exports.sends = map[string]*exportSend{}
 	}
 	s.exports.mu.Unlock()
+	s.registerExportLinks(keeper)
 	s.Handle("GET", Prefix+"/sites/{domain}/export", "The site's export, a .tar.gz another node imports as a test copy: its manifest, its folder (its git checkout and untracked files included, not the dependencies a package manager installs), the copies of its databases (those only on a storage destination fetched for it) and its agent settings. Holds the site's secrets", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		if err := operatorOrNode(r); err != nil {
 			return nil, err
@@ -162,6 +165,12 @@ func (s *Server) RegisterExports(keeper bundle.Keeper) {
 		w.Header().Set("Content-Type", "application/gzip")
 		w.Header().Set("Content-Disposition", `attachment; filename="`+exportFileName(domain, time.Now())+`"`)
 		w.Header().Set("Cache-Control", "no-store")
+		// The headers go now: a browser shows a download only once they
+		// arrive, and the first bytes wait for the packing.
+		w.WriteHeader(http.StatusOK)
+		if fl, ok := w.(http.Flusher); ok {
+			fl.Flush()
+		}
 		// Once the first byte is out a failure can only cut the
 		// download short: a broken archive the import refuses.
 		if _, _, err := bundle.Write(r.Context(), w, src); err != nil {
