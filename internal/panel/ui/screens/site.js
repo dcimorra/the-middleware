@@ -38,6 +38,7 @@ import { stoppedByNotice, keepRunningCard } from "./site-keep.js";
 import { canaryCard } from "./site-canary.js";
 import { previewsCard } from "./site-previews.js";
 import { stagingCard } from "./site-staging.js";
+import { copyToNode, exportEntry } from "./site-import.js";
 import { resourcesCard } from "./site-resources.js";
 import { specsTab } from "./site-specs.js";
 
@@ -623,6 +624,10 @@ function overviewTab(domain) {
       // A plain link: the browser downloads with the session cookie, and a
       // site of gigabytes streams instead of passing through memory.
       folded.push({ label: t("site.download"), icon: "download", href: apiURL(`/sites/${enc(domain)}/download.zip`), download: `${domain}.zip`, title: t("site.downloadHint") });
+      // The whole site for another node: manifest, folder, the copies of
+      // its databases; imported there as a test copy (site-import.js).
+      if (!(m.replica)) folded.push(exportEntry(apiURL(`/sites/${enc(domain)}/export`), domain));
+      if (otherNodes.length && !m.replica) folded.push({ label: t("export.copy"), icon: "copy", onClick: () => copyToNode(domain, otherNodes) });
       if (!project) folded.push({ label: t("site.rename"), icon: "edit", onClick: rename });
       folded.push({ label: t("site.exec"), icon: "terminal", onClick: runCommand });
       if (otherNodes.length) folded.push({ label: t("site.move"), icon: "upload", onClick: moveSite });

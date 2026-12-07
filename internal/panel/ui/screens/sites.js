@@ -17,6 +17,7 @@ import { toast, toastError } from "../components/toast.js";
 import { currentNode, setCurrentNode, onNodeChange } from "../lib/node.js";
 import { delegate, can } from "../lib/access.js";
 import { menu } from "./site-menu.js";
+import { importDialog } from "./site-import.js";
 import { randomLabel, withLabel, commonParent, MAX_WORDS } from "../lib/words.js";
 
 // Templates that only make sense from nothing: from a repository there is
@@ -48,6 +49,7 @@ export function sitesScreen({ query }) {
     // there the multi-site button is this entry (and the card's own).
     { label: t("multi.new"), icon: "chats", onClick: () => newMulti(), class: "multi-menu-item" },
     { label: t("sites.archived"), icon: "history", onClick: () => showArchived() },
+    { label: t("import.title"), icon: "upload", onClick: () => importDialog() },
     { label: t("sites.importV1"), icon: "download", onClick: () => importV1() },
   ]);
   // A conversation that works on several sites of a node at once: a site

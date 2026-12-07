@@ -201,6 +201,11 @@ var ownerOnly = []string{
 	"POST " + siteBase + "/staging/promote",
 	"POST " + siteBase + "/staging/undo",
 	"POST " + siteBase + "/staging/refresh",
+	// An export is the whole site, its secrets and its databases'
+	// copies: the owner's to take away (exports.go in the API).
+	"GET " + siteBase + "/export",
+	"POST " + siteBase + "/export/send",
+	"GET " + siteBase + "/export/send",
 	// A port of the machine open to the internet is the owner's to give.
 	"POST " + siteBase + "/ports/approve",
 	"POST " + siteBase + "/ports/revoke",

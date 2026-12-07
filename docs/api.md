@@ -191,6 +191,9 @@ A site object:
 | POST | `/sites/{domain}/staging/promote` | → `{site}`: on a test copy, put its files into its production: production's own `site.json` and the paths `staging.keep` names (default: SQLite files, `.env*`, `storage`, `uploads`, `data`) stay, hard-linked so nothing written meanwhile is lost; the two folders are exchanged in one rename and production hands over to a new generation. The folder replaced is kept for an undo. Owner only |
 | POST | `/sites/{domain}/staging/undo` | → `{site}`: on production, put back the folder the last promotion replaced, with the kept paths as they are now; an undo of the undo is the promotion again. Owner only |
 | POST | `/sites/{domain}/staging/refresh` | → `{site, notes}`: on a test copy, copy production into it again, data too; the copy keeps its manifest (name, password). Owner only |
+| GET | `/sites/{domain}/export` | the site's export, a streamed `.tar.gz` another node imports as a test copy (see "Exporting and importing a site" below). Holds the site's secrets and its databases' copies. Owner only |
+| POST | `/sites/{domain}/export/send` | `{node, name?, publish?}` → the sending's state: this node streams the export to `node` (its id or its name) over the network and starts its import there under `name` (default `test.<domain>`); refused while one is being sent. Owner only |
+| GET | `/sites/{domain}/export/send` | → `{node, name?, step, done, error?, import?, bytes, started}`: the last sending since this node started; `step` is `pack` (packing and sending), `start` or `done`; `import` is the import's id on that node, whose `GET /imports/{id}` says how it goes from there. Owner only |
 | POST | `/sites/{domain}/names/{name}/main` | → site; makes one of the site's names its main one: the site is renamed to it as with `rename`, and the old name stays as an alias (for a site with services it is still in its service's domains, and the new one must be a service's domain with no path). Nothing is unpublished: the published names change owner, not place. Owner only |
 | DELETE | `/sites/{domain}/names/{name}` | → site; takes a name away: an alias, or every domain of the site's services on that host, and its `force_https` line. The main name is refused, a `www.` that follows its apex too (that is `www: false`), and so is a service's last name. The publisher takes the name down on its next pass. Owner only |
 | GET | `/sites/{domain}/download.zip` | the folder as a streamed zip without what an install or a build gives back (`node_modules`, builds, caches); `?all=1` for everything |
@@ -209,6 +212,40 @@ engine hand over without a restart: `next build` with
 `distDir: process.env.MIDDLEWARE_BUILD` is the whole recipe. Without a
 pointer the build runs in place and the instance is restarted. A second
 deploy while one runs answers 409.
+
+### Exporting and importing a site
+
+An export is one `.tar.gz` that brings a site up on another node: its
+`site.json`, its folder as it is (its git checkout, `.env` and uploads
+included; the dependencies a package manager installs left out, and
+`move.exclude`), the copies of its databases (those kept only on a
+storage destination are fetched for it), the house's tasks that run in
+its folder, and its agent settings. Its first entry, `export.json`, says
+what it holds: `{format, domain, node, version, created, manifest,
+repository?, branch?, commit?, install?, backups: [{name, engine, copies,
+bytes, newest}], tasks?, notes?}`. Conversations, logs, visits, the HOME
+and docker volumes stay where they are.
+
+The importing node makes it a **test copy** of production under a name of
+its own (never production's: default `test.<domain>`, `<name>-copy` for a
+project), as `POST /sites/{domain}/staging` does on one node, with
+`staging.node` naming where production is: behind a password when
+production has none, without its aliases, fixed ports or cluster, with
+`MIDDLEWARE_STAGING` in its environment; never promoted or refreshed from
+that node. It keeps production's backups and their copies, its schedules
+off and without a storage destination, so a database (empty in a new
+container volume) is filled with a restore. Its tasks arrive turned off.
+A site that deploys from GitHub is fetched again and built (the GitHub
+module must be on), so the copy runs the newest code of its branch.
+
+| Method | Path | |
+|---|---|---|
+| POST | `/imports` | `{size?}` → the import (201) `{id, size, received, step: "upload", …}`; 507 when the node has not about twice `size` free. Operator or another node |
+| PUT | `/imports/{id}` | `?offset=N`, raw body → `{id, received, size}`: one piece of the export written at `N`, which must be what was received so far (409 says how much that is). The panel sends 32 MB pieces, under what a proxy in front of it takes; a node sends the whole export in one |
+| POST | `/imports/{id}/inspect` | → `{header, name, taken, github}`: what the export holds (`export.json`), the name the copy would get, whether it is a site here already, and whether the GitHub module is on |
+| POST | `/imports/{id}/start` | `{name?, publish?}` → the import: unpack, install the dependencies for this machine, put it in place, fetch its repository again; `publish` (default: off) publishes the copy's name only. 409 when the name is a site here, 400 for production's own name or a project's copy with a dot |
+| GET | `/imports/{id}` | → `{id, size, received, header?, step, started, done, error?, name?, password?, notes?, deploying?, publishing?, installed?}`; `step` is `upload`, `unpack`, `install`, `place`, `deploy` or `done`. A failed import can be started again under another name; its files go after 24 hours |
+| DELETE | `/imports/{id}` | throw the export away (not a site made of it) |
 
 ## Repositories
 

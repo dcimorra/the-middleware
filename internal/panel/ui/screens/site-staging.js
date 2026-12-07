@@ -98,6 +98,15 @@ export function stagingCard(domain) {
 
   function draw(d) {
     const head = [h("h2", null, t("staging.title"))];
+    if (d.of && d.node) {
+      // Imported from another node's export: production is there, so
+      // nothing here promotes to it or copies it again.
+      append(clear(el), [...head,
+        h("p", null, t("staging.isImported", { of: d.of, node: d.node })),
+        h("p", { class: "small muted" }, t("staging.importedHint")),
+        h("div", { class: "row-actions" }, h("a", { class: "btn", href: `#/sites/${encodeURIComponent(domain)}/backups` }, icon("history"), t("staging.toBackups")))]);
+      return;
+    }
     if (d.of) {
       const pr = h("button", { type: "button", class: "btn primary" }, icon("upload"), t("staging.promote"));
       pr.addEventListener("click", () => promote(pr, d));

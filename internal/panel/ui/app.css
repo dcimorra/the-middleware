@@ -2827,3 +2827,7 @@ a.site-chip:hover { border-color: var(--border-strong); color: var(--text); text
   .maint-usage li { row-gap: 4px; }
   .maint-usage-bar { grid-column: 1 / -1; grid-row: 2; }
 }
+
+/* An export being uploaded or imported: the bar under its step. */
+.import-progress { height: 10px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.import-progress > span { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--accent-strong)); transition: width .25s linear; }

@@ -424,6 +424,8 @@ func buildWire(a *app.App) app.Hook {
 		Remote: remote,
 	})
 	srv.RegisterBackups(w.backups, destinations)
+	// A site's export and the imports of other nodes' (internal/bundle).
+	srv.RegisterExports(w.backups)
 	// The repositories inside the sites, and the watcher that keeps the
 	// marked ones pulled (internal/repos).
 	rm := repos.New(repos.Options{DataDir: dataDir(a), Bus: a.Bus, Sites: func() []repos.Site {

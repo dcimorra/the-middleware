@@ -490,7 +490,14 @@ func carryCopy(m, prior *manifest.Manifest) bool {
 	if prior.Title != "" {
 		m.Title = prior.Title
 	}
-	m.Cluster, m.Replica, m.Backups, m.Previews = nil, nil, nil, nil
+	m.Cluster, m.Replica, m.Previews = nil, nil, nil
+	// A copy made here carries no backups (its databases are copies
+	// already); one imported from another node keeps production's, which
+	// are the only way its databases get filled.
+	m.Backups = nil
+	if prior.Staging.Imported() {
+		m.Backups = prior.Backups
+	}
 	if prior.Deploy != nil && prior.Deploy.GitHub != nil && m.Deploy != nil && m.Deploy.GitHub != nil {
 		g := *m.Deploy.GitHub
 		g.Branch = prior.Deploy.GitHub.Branch

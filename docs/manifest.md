@@ -1082,6 +1082,21 @@ orders taken since the promotion stay. **Refresh** (on the copy) copies
 production into it again, data too, keeping the copy's manifest and
 password.
 
+A copy can also be made on **another node**, from the site's export (the
+site's menu, «Export» or «Copy to another node»; see the API's "Exporting
+and importing a site"). Its manifest then says where production is:
+
+```json
+"staging": { "of": "example.com", "node": "node-1" }
+```
+
+Such a copy is never promoted or refreshed (production is not on this
+node), and unlike a copy made beside production it keeps production's
+`backups`, each with `disabled: true` and no `storage`, with the copies
+the export carried: a database in a container volume starts empty there
+and is filled by restoring one of them. A repository's own `site.json`
+does not take them away on the next deploy.
+
 ## Cluster: `cluster`
 
 ```json
