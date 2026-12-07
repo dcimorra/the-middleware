@@ -169,7 +169,7 @@ func TestACopysManifestNamesOnlyTheCopy(t *testing.T) {
 		},
 		Cluster: &manifest.Cluster{Replicas: 1},
 	}
-	mf, notes, password, err := stagingManifest(prod, "shop.test", "staging.shop.test")
+	mf, notes, password, err := stagingManifest(prod, "shop.test", "staging.shop.test", "")
 	if err != nil {
 		t.Fatal(err)
 	}

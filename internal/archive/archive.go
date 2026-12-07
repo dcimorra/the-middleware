@@ -144,6 +144,49 @@ func PackPartsSince(ctx context.Context, w io.Writer, parts []Part, since time.T
 	return rep, gz.Close()
 }
 
+// Writer is a .tar.gz written part by part, for a bundle whose parts are
+// not all known when it starts: a site's export streams its folder to the
+// browser while the copies of its database that are only on a storage
+// destination are still to be fetched. Packing them all first kept the
+// download silent for as long as the fetch took, and a proxy in front of
+// the panel gives up on a response that sends nothing for 100 seconds.
+type Writer struct {
+	gz  *gzip.Writer
+	tw  *tar.Writer
+	Rep Report
+}
+
+// NewWriter starts a .tar.gz on w.
+func NewWriter(w io.Writer) *Writer {
+	gz := gzip.NewWriter(w)
+	return &Writer{gz: gz, tw: tar.NewWriter(gz)}
+}
+
+// Add writes a part under its name; one that does not exist is left out.
+func (a *Writer) Add(ctx context.Context, p Part) error {
+	if _, err := os.Lstat(p.Path); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return addTreeSince(ctx, a.tw, p.Path, strings.Trim(filepath.ToSlash(p.Name), "/"), &a.Rep, time.Time{}, nil, p.Skip)
+}
+
+// AddBytes writes one file, named name, holding body.
+func (a *Writer) AddBytes(name string, body []byte) error {
+	if err := a.tw.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: int64(len(body)), Typeflag: tar.TypeReg, ModTime: time.Now()}); err != nil {
+		return err
+	}
+	_, err := a.tw.Write(body)
+	return err
+}
+
+// Close ends the tar and the gzip around it.
+func (a *Writer) Close() error {
+	if err := a.tw.Close(); err != nil {
+		return err
+	}
+	return a.gz.Close()
+}
+
 // addTree writes root (a folder, walked, or a single file) under prefix.
 func addTree(ctx context.Context, tw *tar.Writer, root, prefix string, rep *Report) error {
 	return addTreeSince(ctx, tw, root, prefix, rep, time.Time{}, nil, nil)

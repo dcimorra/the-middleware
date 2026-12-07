@@ -340,3 +340,31 @@ func (k *Keeper) SendAgain(ctx context.Context, domain, name, id string) (*Uploa
 	}
 	return up, nil
 }
+
+// FetchTo writes a copy that is only on the backup's destination to dest,
+// without keeping it among this machine's copies: what a site's export
+// carries, so the copies kept only on a storage box travel with it, and
+// keep_local still says what stays here.
+func (k *Keeper) FetchTo(ctx context.Context, domain, name, id, dest string) error {
+	if !manifest.ValidName(domain) || !manifest.ValidBackupName(name) || !ValidCopy(id) {
+		return ErrNotFound
+	}
+	_, b, err := k.load(domain, name)
+	if err != nil {
+		return err
+	}
+	be, err := k.remote(b)
+	if err != nil {
+		return err
+	}
+	if be == nil {
+		return fmt.Errorf("%w: %s keeps no copies on a destination", ErrNotFound, name)
+	}
+	cctx, cancel := context.WithTimeout(ctx, b.TimeoutOrDefault())
+	defer cancel()
+	if err := be.Get(cctx, remoteDir(domain, name), id, dest); err != nil {
+		_ = os.Remove(dest)
+		return fmt.Errorf("fetching %s from %s: %w", id, b.Storage, err)
+	}
+	return nil
+}

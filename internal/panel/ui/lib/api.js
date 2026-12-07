@@ -91,6 +91,7 @@ export const api = {
     post: (path, body, opts) => request("POST", path, body ?? {}, { ...opts, node }),
     put: (path, body, opts) => request("PUT", path, body, { ...opts, node }),
     del: (path, opts) => request("DELETE", path, undefined, { ...opts, node }),
+    putRaw: (path, body, contentType) => request("PUT", path, body, { raw: true, contentType, node }),
   }),
   // stream opens a GET whose body keeps coming (logs with ?follow=1) and
   // hands each chunk to onChunk until the controller aborts it.

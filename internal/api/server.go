@@ -144,6 +144,9 @@ type Server struct {
 	// prepares are the installs of sites received from another node.
 	prepares prepareJobs
 	migrates prepareJobs
+	// exports are the imports received here and the exports sent from
+	// here to another node (exports.go).
+	exports exportJobs
 	// contains are the sites being put in a container, by name.
 	contains containJobs
 	// dnsEnabled says whether a DNS provider is on, which decides the

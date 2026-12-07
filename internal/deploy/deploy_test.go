@@ -447,3 +447,28 @@ func TestADeployRefusesACommandBearingGitConfig(t *testing.T) {
 		t.Fatalf("the pointer was touched: %q", b)
 	}
 }
+
+// A repository that ships its own site.json replaces the copy's on every
+// deploy; an imported copy must come out of it with production's backups
+// still there (they are how its databases get filled), and a copy made
+// on its own node without them, as before.
+func TestACheckoutKeepsAnImportedCopysBackups(t *testing.T) {
+	repoManifest := func() *manifest.Manifest {
+		return &manifest.Manifest{Backups: map[string]*manifest.Backup{"db": {Engine: "postgres", Storage: "box"}}}
+	}
+	imported := &manifest.Manifest{
+		Staging: &manifest.Staging{Of: "shop.test", Node: "n1"},
+		Backups: map[string]*manifest.Backup{"db": {Engine: "postgres", Disabled: true}},
+	}
+	m := repoManifest()
+	carryCopy(m, imported)
+	if b := m.Backups["db"]; b == nil || b.Storage != "" || !b.Disabled {
+		t.Errorf("imported copy's backup after a checkout: %+v", b)
+	}
+	local := &manifest.Manifest{Staging: &manifest.Staging{Of: "shop.test"}}
+	m = repoManifest()
+	carryCopy(m, local)
+	if m.Backups != nil {
+		t.Errorf("a local copy got production's backups from the repository: %+v", m.Backups)
+	}
+}

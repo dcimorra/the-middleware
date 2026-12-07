@@ -23,7 +23,16 @@ type Staging struct {
 	// Branch makes the copy a preview: it deploys this branch of the
 	// production site's repository, and goes when the branch does.
 	Branch string `json:"branch,omitempty"`
+	// Node is the node production lives on when the copy was made on
+	// another one, from production's export (internal/bundle): the copy
+	// is never promoted to, nor refreshed from, a site of this node that
+	// happens to share the name, and it keeps production's backups,
+	// copies included, so its databases can be filled from them.
+	Node string `json:"node,omitempty"`
 }
+
+// Imported says the copy was made from another node's export.
+func (s *Staging) Imported() bool { return s != nil && s.Node != "" }
 
 // DefaultKeep is what a promotion leaves in production when the copy
 // names nothing: what a site keeps, as opposed to what it is. Leaving
@@ -70,8 +79,13 @@ func validStaging(s *Staging, self string) error {
 	if s == nil {
 		return nil
 	}
-	if !ValidDomain(s.Of) {
+	// A project has no name to test a copy under on its own node, but one
+	// imported from another node is a copy of it all the same.
+	if !ValidDomain(s.Of) && !(s.Imported() && IsProject(s.Of)) {
 		return fmt.Errorf("staging.of: %q is not a site's domain", s.Of)
+	}
+	if s.Node != "" && (strings.ContainsAny(s.Node, "\n\r") || len(s.Node) > 128) {
+		return fmt.Errorf("staging.node: %q is not a node's name", s.Node)
 	}
 	if self != "" && s.Of == self {
 		return errors.New("staging.of: a site is not a copy of itself")

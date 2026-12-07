@@ -52,6 +52,9 @@ type StagingResult struct {
 type StagingState struct {
 	// Of is the production site, when this one is a copy.
 	Of string `json:"of,omitempty"`
+	// Node is the node production is on, when this copy was imported
+	// from its export; it is then neither promoted nor refreshed here.
+	Node string `json:"node,omitempty"`
 	// Copies are this site's test copies, when it is production.
 	Copies []string `json:"copies,omitempty"`
 	// Keep is what a promotion leaves in production.
@@ -63,6 +66,11 @@ type StagingState struct {
 
 // ErrNotStaging says the site is not a test copy.
 var ErrNotStaging = errors.New("this site is not a test copy of another")
+
+// ErrImportedCopy says the copy came from another node's export: the
+// production it is a copy of is not a site of this node, whatever is
+// called the same here.
+var ErrImportedCopy = errors.New("this copy was imported from another node")
 
 // StagingName is the name a copy gets when none is given.
 func StagingName(domain string) string { return "staging." + domain }
@@ -84,7 +92,7 @@ func (m *Manager) Staging(domain string) (StagingState, error) {
 	}
 	var st StagingState
 	if mf, err := manifest.Load(dir); err == nil && mf.Staging != nil {
-		st.Of = mf.Staging.Of
+		st.Of, st.Node = mf.Staging.Of, mf.Staging.Node
 		st.Keep = mf.Staging.KeepGlobs()
 		return st, nil
 	}
@@ -134,7 +142,7 @@ func (m *Manager) CreateStaging(ctx context.Context, domain, name string) (Stagi
 	if prod.Replica != nil {
 		return res, errors.New("this is a cluster replica: make the copy on the primary")
 	}
-	mf, notes, password, err := stagingManifest(prod, domain, name)
+	mf, notes, password, err := stagingManifest(prod, domain, name, "")
 	if err != nil {
 		return res, err
 	}
@@ -165,8 +173,10 @@ func (m *Manager) CreateStaging(ctx context.Context, domain, name string) (Stagi
 // stagingManifest is production's manifest made into its copy's: what
 // names production (its aliases, its other names, its fixed ports, its
 // replicas, its backups) goes, a password door goes up when production
-// has none, and the copy is marked.
-func stagingManifest(prod *manifest.Manifest, domain, name string) (*manifest.Manifest, []string, string, error) {
+// has none, and the copy is marked. node is where production is when the
+// copy is imported from its export (ImportManifest), "" for a copy made
+// here: the imported one keeps production's backups.
+func stagingManifest(prod *manifest.Manifest, domain, name, node string) (*manifest.Manifest, []string, string, error) {
 	raw, err := json.Marshal(prod)
 	if err != nil {
 		return nil, nil, "", err
@@ -196,10 +206,13 @@ func stagingManifest(prod *manifest.Manifest, domain, name string) (*manifest.Ma
 		notes = append(notes, "the copy has no cluster replicas")
 	}
 	mf.Cluster, mf.Replica = nil, nil
-	if len(mf.Backups) > 0 {
+	switch {
+	case node != "":
+		importedBackups(mf, &notes)
+	case len(mf.Backups) > 0:
 		notes = append(notes, "backups were not carried: the copy's databases are copies already")
+		mf.Backups = nil
 	}
-	mf.Backups = nil
 	// Previews are made from production; a copy of a copy is not one.
 	mf.Previews = nil
 	if mf.Title != "" {
@@ -257,7 +270,7 @@ func stagingManifest(prod *manifest.Manifest, domain, name string) (*manifest.Ma
 		mf.Access.Password = hash
 		mf.Access.Message = "Test copy of " + domain
 	}
-	mf.Staging = &manifest.Staging{Of: domain}
+	mf.Staging = &manifest.Staging{Of: domain, Node: node}
 	if err := mf.Validate(); err != nil {
 		return nil, nil, "", fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
@@ -277,6 +290,9 @@ func (m *Manager) PromoteStaging(ctx context.Context, name string) (StagingResul
 	}
 	if mf.Staging == nil {
 		return StagingResult{}, ErrNotStaging
+	}
+	if mf.Staging.Imported() {
+		return StagingResult{}, fmt.Errorf("%w: production is on %s, not here", ErrImportedCopy, mf.Staging.Node)
 	}
 	prod := mf.Staging.Of
 	if _, err := m.managedDir(prod); err != nil {
@@ -333,6 +349,9 @@ func (m *Manager) RefreshStaging(ctx context.Context, name string) (StagingResul
 	}
 	if mf.Staging == nil {
 		return StagingResult{}, ErrNotStaging
+	}
+	if mf.Staging.Imported() {
+		return StagingResult{}, fmt.Errorf("%w: production is on %s, not here; import a new export instead", ErrImportedCopy, mf.Staging.Node)
 	}
 	prodDir, err := m.managedDir(mf.Staging.Of)
 	if err != nil {
