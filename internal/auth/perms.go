@@ -206,6 +206,8 @@ var ownerOnly = []string{
 	"GET " + siteBase + "/export",
 	"POST " + siteBase + "/export/send",
 	"GET " + siteBase + "/export/send",
+	"POST " + siteBase + "/export/prepare",
+	"GET " + siteBase + "/export/prepare",
 	// A port of the machine open to the internet is the owner's to give.
 	"POST " + siteBase + "/ports/approve",
 	"POST " + siteBase + "/ports/revoke",

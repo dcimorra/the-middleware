@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dcimorra/the-middleware/internal/backups"
+	"github.com/dcimorra/the-middleware/internal/bundle"
 	"github.com/dcimorra/the-middleware/internal/manifest"
 	"github.com/dcimorra/the-middleware/internal/tasks"
 )
@@ -208,4 +209,56 @@ func download(t *testing.T, f *fixture, path string) []byte {
 		t.Fatalf("GET %s: %d %v", path, res.StatusCode, e)
 	}
 	return data
+}
+
+// The panel on a phone: the export is packed on the node first, then
+// downloaded with a link that needs no session, which the phone's own
+// browser opens. A wrong token opens nothing.
+func TestAPreparedExportIsDownloadedWithItsLinkAlone(t *testing.T) {
+	f := newFixture(t).withToken()
+	f.srv.RegisterExports(nil)
+	dir := filepath.Join(f.root, "sites", "shop.test", "public")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "index.html"), []byte("<h1>shop</h1>"), 0o644)
+	manifest.Save(filepath.Dir(dir), &manifest.Manifest{Version: manifest.Version, Static: &manifest.Static{Root: "public"}})
+
+	if res, out := f.call("POST", "/api/v1/sites/shop.test/export/prepare", nil); res.StatusCode != 200 {
+		t.Fatalf("prepare: %d %v", res.StatusCode, out)
+	}
+	var job map[string]any
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		_, job = f.call("GET", "/api/v1/sites/shop.test/export/prepare", nil)
+		if job["done"] == true {
+			break
+		}
+	}
+	path, _ := job["path"].(string)
+	if job["done"] != true || job["error"] != nil || !strings.Contains(path, "token=") {
+		t.Fatalf("prepared: %v", job)
+	}
+	get := func(p string) (*http.Response, []byte) {
+		res, err := http.Get(f.http.URL + "/api/v1" + p) // no session, no token header
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		body, _ := io.ReadAll(res.Body)
+		return res, body
+	}
+	res, body := get(path)
+	if res.StatusCode != 200 || !strings.Contains(res.Header.Get("Content-Disposition"), "shop.test-") {
+		t.Fatalf("download: %d %s", res.StatusCode, res.Header.Get("Content-Disposition"))
+	}
+	tmp := filepath.Join(t.TempDir(), "e.tar.gz")
+	os.WriteFile(tmp, body, 0o600)
+	if h, err := bundle.ReadHeader(tmp); err != nil || h.Domain != "shop.test" {
+		t.Fatalf("what was downloaded is not the export: %+v %v", h, err)
+	}
+	bad := path[:strings.Index(path, "token=")+6] + strings.Repeat("0", 48)
+	if res, _ := get(bad); res.StatusCode != http.StatusNotFound {
+		t.Fatalf("a wrong token: %d", res.StatusCode)
+	}
+	if res, _ := get(strings.Split(path, "?")[0]); res.StatusCode != http.StatusNotFound {
+		t.Fatalf("no token: %d", res.StatusCode)
+	}
 }

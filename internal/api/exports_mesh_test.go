@@ -2,6 +2,8 @@ package api
 
 import (
 	"bytes"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +18,7 @@ import (
 func TestAnExportIsSentToAnotherNodeAndImportedThere(t *testing.T) {
 	port := meshPort(t)
 	a, _ := nodeFixture(t, "alpha", port)
-	b, _ := nodeFixture(t, "beta", port)
+	b, bm := nodeFixture(t, "beta", port)
 	a.srv.RegisterExports(nil)
 	b.srv.RegisterExports(nil)
 	_, inv := a.call("POST", "/api/v1/nodes/invite", map[string]string{"endpoint": "198.51.100.1:51821"})
@@ -65,6 +67,32 @@ func TestAnExportIsSentToAnotherNodeAndImportedThere(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(a.root, "sites", "s.test", manifest.FileName)); err != nil {
 		t.Fatal("production went away")
+	}
+
+	// Its export prepared on beta and downloaded through alpha's panel,
+	// by a browser that has no session on either.
+	if res, out := b.call("POST", "/api/v1/sites/copy.s.test/export/prepare", nil); res.StatusCode != 200 {
+		t.Fatalf("prepare on beta: %s", text(out))
+	}
+	var prep map[string]any
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		_, prep = b.call("GET", "/api/v1/sites/copy.s.test/export/prepare", nil)
+		if prep["done"] == true {
+			break
+		}
+	}
+	link, _ := prep["path"].(string)
+	if link == "" {
+		t.Fatalf("prepared: %v", prep)
+	}
+	res, err := http.Get(a.http.URL + "/api/v1/nodes/" + bm.Self().ID + link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 200 || len(body) < 1<<10 {
+		t.Fatalf("the link through alpha: %d, %d bytes", res.StatusCode, len(body))
 	}
 
 	// Again under the same name: beta refuses it, says so, and keeps
