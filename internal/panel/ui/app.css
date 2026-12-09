@@ -2727,6 +2727,12 @@ pre.pre-wrap { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px
 .site-chip { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2); font-size: 12px; line-height: 18px; white-space: nowrap; }
 .site-chip.first { background: var(--accent-soft); border-color: transparent; color: var(--accent-strong); font-weight: 600; }
 a.site-chip:hover { border-color: var(--border-strong); color: var(--text); text-decoration: none; }
+/* Adding a site to a conversation under way: a chip like the others,
+   dashed, so it reads as a place for one more. */
+button.site-chip.add { gap: 4px; border-style: dashed; background: transparent; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
+button.site-chip.add:hover, button.site-chip.add:focus-visible { border-color: var(--accent); color: var(--accent); }
+.multi-pick.home { opacity: .75; }
+.multi-pick.home .badge { margin-left: auto; }
 .multi-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; white-space: nowrap; }
 .multi-state.talking { color: var(--accent); }
 .multi-state.asking { color: var(--warn); }

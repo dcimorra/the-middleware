@@ -151,3 +151,81 @@ func TestConversationsOfSeveralSitesAreListedWhereverTheyWork(t *testing.T) {
 		t.Fatalf("a.test's list %+v", l)
 	}
 }
+
+// A conversation under way takes another site, and its next message has
+// that site's folder open and named in the preamble, with the git
+// settings of the conversation; the history stays. Taken off again, the
+// next turn is of its first site alone. The rules are those of opening
+// one: sites of this node, and only a panel conversation of a site.
+func TestAConversationUnderWayTakesAnotherSite(t *testing.T) {
+	p := &fakeProvider{key: "fake", script: []agent.Event{{Kind: agent.KindResult, Text: "ok"}}}
+	m, root, bus := newManager(t, p)
+	os.MkdirAll(filepath.Join(root, "sites", "c.test"), 0o755)
+	var envFor []string
+	m.SetTurnEnv(func(key string) map[string]string {
+		envFor = append(envFor, key)
+		return map[string]string{"GIT_FOR": key}
+	})
+	ch, unsub := bus.Subscribe()
+	defer unsub()
+	name, err := m.Create("a.test", CreateOptions{Origin: OriginPanel, Sites: []string{"b.test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Send(name, "change the header", ""); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, ch, "agent.done")
+	c := filepath.Join(root, "sites", "c.test")
+	if slices.Contains(p.last().Jail.Shared, c) {
+		t.Fatal("c.test is open before it was added")
+	}
+
+	got, err := m.SetSites(name, []string{"b.test", "c.test"})
+	if err != nil || !slices.Equal(got, []string{"b.test", "c.test"}) {
+		t.Fatalf("%v %v", got, err)
+	}
+	waitFor(t, ch, "chat.sites")
+	if _, err := m.Send(name, "and the vertical's too", ""); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, ch, "agent.done")
+	req := p.last()
+	if !slices.Contains(req.Jail.Shared, c) || !strings.Contains(req.System, "c.test: its folder "+c) || req.Env["GIT_FOR"] != name {
+		t.Fatalf("the added site is not reached: shared %v, git for %q", req.Jail.Shared, req.Env["GIT_FOR"])
+	}
+	if h, _ := m.History(name); len(h.Turns) != 4 {
+		t.Fatalf("the history did not stay: %d turns", len(h.Turns))
+	}
+	found := false
+	for _, sm := range m.Including("c.test") {
+		found = found || sm.Name == name
+	}
+	if !found {
+		t.Fatal("c.test's list does not show the conversation that now works on it")
+	}
+
+	// Every other site taken off: a conversation of its first site alone.
+	if got, err := m.SetSites(name, nil); err != nil || len(got) != 0 {
+		t.Fatalf("%v %v", got, err)
+	}
+	if _, err := m.Send(name, "only here now", ""); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, ch, "agent.done")
+	if req := p.last(); slices.Contains(req.Jail.Shared, c) || strings.Contains(req.System, "several sites") || req.Env["GIT_FOR"] != "a.test" {
+		t.Fatalf("still reaches the others: shared %v, git for %q", req.Jail.Shared, req.Env["GIT_FOR"])
+	}
+
+	for _, bad := range [][]string{{"elsewhere.test"}, {Middleware}, {"../a.test"}} {
+		if _, err := m.SetSites(name, bad); !errors.Is(err, ErrSites) {
+			t.Errorf("%v: %v, want ErrSites", bad, err)
+		}
+	}
+	door, _ := m.Create("a.test", CreateOptions{Origin: OriginSite})
+	for _, n := range []string{"a.test", Middleware, door} {
+		if _, err := m.SetSites(n, []string{"b.test"}); err == nil {
+			t.Errorf("%s took other sites", n)
+		}
+	}
+}
