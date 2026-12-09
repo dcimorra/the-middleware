@@ -157,6 +157,7 @@ var permRoutes = map[string][]string{
 		"POST " + siteBase + "/chats/{id}",
 		"DELETE " + siteBase + "/chats/{id}",
 		"POST " + siteBase + "/chats/{id}/pin",
+		"PUT " + siteBase + "/chats/{id}/sites",
 		"POST " + siteBase + "/chats/{id}/clear",
 		"GET " + siteBase + "/chats/{id}/compact",
 		"POST " + siteBase + "/chats/{id}/compact",

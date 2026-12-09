@@ -811,6 +811,7 @@ through the manifest; these routes are what the panel reads beside them.
 | POST | `/sites/{domain}/chats/{id}/stop` | as above |
 | POST | `/sites/{domain}/chats/{id}/send-now` | as above |
 | POST | `/sites/{domain}/chats/{id}/pin` | as above |
+| PUT | `/sites/{domain}/chats/{id}/sites` | `{sites}` → `{sites}`: changes the other sites a conversation of the panel's works on beside this one, with the same rules as `POST …/chats` (an empty list leaves it on this site alone); its next message reaches them, a turn at work keeps the ones it started with |
 | POST | `/sites/{domain}/chats/{id}/clear` | as above |
 | GET | `/sites/{domain}/chats/{id}/compact` | as above |
 | POST | `/sites/{domain}/chats/{id}/compact` | as above |

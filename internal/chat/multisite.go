@@ -3,6 +3,7 @@ package chat
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -125,4 +126,45 @@ func sitesText(root, domain string, sites []string) string {
 	}
 	b.WriteString("Your working directory is " + domain + "'s folder; use absolute paths, or cd, for the others. A change asked for \"every site\" or \"all of them\" means each of these. Each site keeps its own manifest, process, deployments and repositories: a deployment or a restart is of the site it names. When the manifest of one of them names its GitHub repository, `git push` from its folder works as it does from " + domain + "'s.\n")
 	return b.String()
+}
+
+// SetSites changes the other sites the conversation name works on: the
+// operator found, halfway through a conversation of a site and its API,
+// that the change also needed a vertical, and a new conversation meant
+// telling the agent everything again. The same rules as when it was
+// opened (cleanSites); an empty list makes it a conversation of its first
+// site alone. A turn at work keeps the folders it started with: the jail
+// is made when a turn starts, so the change reaches the next message,
+// whose preamble names the sites anew.
+func (m *Manager) SetSites(name string, sites []string) ([]string, error) {
+	domain, id := split(name)
+	if id == "" || IsHouse(domain) || IsCrew(domain) || !manifest.ValidName(domain) {
+		return nil, fmt.Errorf("%w: only a site's conversations from the panel work on several sites", ErrSites)
+	}
+	clean, err := m.cleanSites(domain, sites)
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	if _, err := os.Stat(m.file(name)); err != nil {
+		m.mu.Unlock()
+		return nil, fmt.Errorf("%s: no such conversation", name)
+	}
+	c := m.load(name)
+	if c.Origin != "" && c.Origin != OriginPanel {
+		m.mu.Unlock()
+		return nil, fmt.Errorf("%w: only a site's conversations from the panel work on several sites", ErrSites)
+	}
+	before := c.Sites
+	c.Sites = clean
+	err = m.save(c)
+	m.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	if clean == nil {
+		clean = []string{}
+	}
+	m.emit("chat.sites", name, "", "sites: "+strings.Join(append([]string{domain}, clean...), ", "), map[string]any{"sites": clean, "before": before})
+	return clean, nil
 }

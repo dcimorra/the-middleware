@@ -215,6 +215,38 @@ func (s *Server) RegisterAgents(o AgentsOptions) {
 	// other side of those, and its turns follow its own rules).
 	s.registerChats(o.Chat, Prefix+"/sites/{domain}", domainOf)
 	s.registerChats(o.Chat, Prefix+"/chat/middleware", func(*http.Request) (string, error) { return chat.Middleware, nil })
+	s.registerChatSites(o.Chat, Prefix+"/sites/{domain}")
+}
+
+// registerChatSites is the list of sites of a conversation that is under way:
+// only a site's, since the house's conversation works on the installation.
+func (s *Server) registerChatSites(m *chat.Manager, base string) {
+	s.Handle("PUT", base+"/chats/{id}/sites", "Change the other sites a conversation works on beside this one (body: {sites}); its next message reaches them, a turn at work keeps the ones it started with", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		domain, err := domainOf(r)
+		if err != nil {
+			return nil, err
+		}
+		name := chat.Name(domain, r.PathValue("id"))
+		if _, err := m.Conversation(name); err != nil || r.PathValue("id") == "" {
+			return nil, Errorf(http.StatusNotFound, "no such conversation")
+		}
+		var body struct {
+			Sites []string `json:"sites"`
+		}
+		if err := ReadJSON(r, &body); err != nil {
+			return nil, err
+		}
+		// A delegate adds only sites whose agents are theirs, as when
+		// opening one; the ones already in it they talk in already.
+		if c := auth.FromContext(r.Context()); c.Delegate() && !delegateReaches(c, r, body.Sites) {
+			return nil, Errorf(http.StatusForbidden, "your access does not include talking to the agents of every one of those sites")
+		}
+		sites, err := m.SetSites(name, body.Sites)
+		if err != nil {
+			return nil, chatError(err)
+		}
+		return map[string]any{"sites": sites}, nil
+	})
 }
 
 // registerChats is the conversations of a site, or of the house, beyond
