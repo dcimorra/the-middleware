@@ -16,7 +16,7 @@ import { h, clear, fmtAgo } from "../lib/dom.js";
 import { t } from "../lib/i18n.js";
 import { api } from "../lib/api.js";
 import { store } from "../lib/store.js";
-import { navigate } from "../lib/router.js";
+import { navigate, currentPath } from "../lib/router.js";
 import { setCurrentNode, currentNode } from "../lib/node.js";
 import { onEvent } from "../lib/stream.js";
 import { delegate } from "../lib/access.js";
@@ -55,7 +55,11 @@ export function liveChats({ onCount } = {}) {
       : r.domain === "autopilot" ? "/autopilot/sessions"
         : r.domain.startsWith("crew~") ? `/agents/${encodeURIComponent(r.domain.slice(5))}/sessions`
           : `/sites/${encodeURIComponent(r.domain)}/chat`;
-    navigate(where);
+    // Already there (another conversation of the same site open): the
+    // hash does not change, nothing re-rendered and the click did
+    // nothing, so the chat is drawn again to read the one asked for.
+    if (currentPath() === where) navigate(where, true);
+    else navigate(where);
   }
 
   // Every node the operator's list names, each asked on its own: one that
