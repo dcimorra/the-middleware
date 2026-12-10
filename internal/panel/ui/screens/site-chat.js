@@ -15,7 +15,8 @@ import { can } from "../lib/access.js";
 import { onEvent } from "../lib/stream.js";
 import { navigate } from "../lib/router.js";
 import { loading, errorBox } from "../components/page.js";
-import { confirm, open, checkbox } from "../components/dialog.js";
+import { confirm, open } from "../components/dialog.js";
+import { editChatSites } from "../components/chat-sites.js";
 import { toast, toastError } from "../components/toast.js";
 import { render as renderMd } from "../lib/markdown.js";
 import { usageLine } from "../components/usage.js";
@@ -141,59 +142,11 @@ export function chatTab(domain) {
       ...[domain, ...others].map((d, i) => h("a", { class: "site-chip" + (i ? "" : " first"), href: `#/sites/${enc(d)}`, title: i ? d : t("chat.keptHere") }, d)),
       sitesEditable() ? add : null);
   }
-  // The sites of this node whose agents this account may use, ticked as
-  // the conversation has them; the site it is kept in stays, greyed.
   async function editSites() {
     if (!sitesEditable()) return;
     const conv = cur;
-    const chosen = [...curSites];
-    const all = store.siteList().filter((x) => x.domain !== domain && can(x.domain, "agents") && !x.unreachable);
-    const filterIn = h("input", { type: "search", placeholder: t("multi.filter"), "aria-label": t("multi.filter"), autocomplete: "off" });
-    const picks = h("div", { class: "multi-picks", role: "group", "aria-label": t("multi.sites") });
-    const counter = h("span", { class: "small muted multi-count", role: "status" });
-    const count = () => { counter.textContent = t(chosen.length + 1 === 1 ? "multi.chosenOne" : "multi.chosen", { n: chosen.length + 1 }); };
-    const home = checkbox(domain, { checked: true });
-    home.input.disabled = true;
-    home.el.classList.add("multi-pick", "home");
-    home.el.append(h("span", { class: "badge", title: t("chat.keptHere") }, t("chat.keptHereShort")));
-    const paint = () => {
-      const q = filterIn.value.trim().toLowerCase();
-      const shown = all.filter((x) => !q || x.domain.includes(q) || ((x.manifest || {}).title || "").toLowerCase().includes(q));
-      clear(picks).append(home.el);
-      if (!all.length) { picks.append(h("p", { class: "small muted" }, t("multi.noSites"))); return; }
-      for (const x of shown) {
-        const box = checkbox(x.domain, { checked: chosen.includes(x.domain) });
-        box.el.classList.add("multi-pick");
-        const ttl = (x.manifest || {}).title;
-        if (ttl && ttl !== x.domain) box.el.append(h("span", { class: "small muted multi-pick-title" }, ttl));
-        box.input.addEventListener("change", () => {
-          const i = chosen.indexOf(x.domain);
-          if (box.input.checked && i < 0) chosen.push(x.domain);
-          if (!box.input.checked && i >= 0) chosen.splice(i, 1);
-          count();
-        });
-        picks.append(box.el);
-      }
-    };
-    filterIn.addEventListener("input", paint);
-    paint();
-    count();
-    const ok = await open({
-      title: t("chat.editSitesTitle"),
-      wide: true,
-      body: [
-        h("p", { class: "dim" }, t("chat.editSitesBody", { site: domain })),
-        h("div", { class: "field" }, h("div", { class: "multi-picks-head" }, h("label", null, t("multi.sites")), counter), filterIn, picks),
-        conv && running ? h("p", { class: "notice" }, icon("info", { size: 16 }), h("span", null, t("chat.editSitesRunning"))) : null,
-      ].filter(Boolean),
-      buttons: [{ label: t("common.cancel"), value: null }, { label: t("common.save"), submit: true, primary: true }],
-      onSubmit: async () => {
-        await api.put(`${conv.path}/sites`, { sites: chosen });
-        return true;
-      },
-    });
-    if (!ok || cur !== conv) return;
-    toast(t("chat.sitesSaved"), "ok");
+    const saved = await editChatSites({ domain, id: idOf(conv), sites: curSites, running: Boolean(running) });
+    if (!saved || cur !== conv) return;
     // The picker's label counts the sites ("· +3 sitios").
     fillPicker().catch(() => {});
     loadTurns(true);

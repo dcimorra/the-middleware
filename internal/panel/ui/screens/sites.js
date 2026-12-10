@@ -18,6 +18,7 @@ import { currentNode, setCurrentNode, onNodeChange } from "../lib/node.js";
 import { delegate, can } from "../lib/access.js";
 import { menu } from "./site-menu.js";
 import { importDialog } from "./site-import.js";
+import { editChatSites } from "../components/chat-sites.js";
 import { randomLabel, withLabel, commonParent, MAX_WORDS } from "../lib/words.js";
 
 // Templates that only make sense from nothing: from a repository there is
@@ -577,11 +578,20 @@ export function sitesScreen({ query }) {
       const state = running ? h("span", { class: "multi-state talking", title: t("multi.working") }, h("span", { class: "chat-quick-dot", "aria-hidden": "true" }), t("multi.working"))
         : asking ? h("span", { class: "multi-state asking", title: t("multi.asking") }, h("span", { class: "chat-quick-dot", "aria-hidden": "true" }), t("multi.asking"))
           : h("span", { class: "multi-when small muted", title: c.updated ? fmtTime(c.updated) : "" }, c.updated ? fmtAgo(c.updated, t) : "");
+      // The group's sites change from here too: this card is where the
+      // groups are, and where the operator looked for it first.
+      const edit = h("button", { type: "button", class: "chat-round ghost multi-edit", title: t("chat.editSites"), "aria-label": t("chat.editSites") }, icon("edit", { size: 16 }));
+      edit.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        try {
+          if (await editChatSites({ domain: c.domain, id: c.id, sites: c.sites, running })) loadMulti();
+        } catch (err) { toastError(err); }
+      });
       const li = h("li", { class: "multi-row" },
         h("div", { class: "multi-main" }, link,
           h("div", { class: "multi-sites" }, ...[c.domain, ...(c.sites || [])].map((d, i) => h("span", { class: "site-chip" + (i ? "" : " first"), title: i ? d : t("chat.keptHere") }, d)))),
-        state, h("span", { class: "multi-go", "aria-hidden": "true" }, icon("chevronRight", { size: 16 })));
-      li.addEventListener("click", (e) => { if (!e.target.closest("a")) go(); });
+        state, edit, h("span", { class: "multi-go", "aria-hidden": "true" }, icon("chevronRight", { size: 16 })));
+      li.addEventListener("click", (e) => { if (!e.target.closest("a, button")) go(); });
       list.append(li);
     }
     multiCard.append(head, list);
