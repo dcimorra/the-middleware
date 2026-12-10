@@ -218,3 +218,36 @@ func TestAnIntrusionPushSaysWhetherTheSiteWasStopped(t *testing.T) {
 		t.Fatalf("titles: %q, %q", stopped.Title, kept.Title)
 	}
 }
+
+// TestASignInToThePanelIsPushed: a stolen password is only noticed by
+// whoever is told it was used, so every way in that is used or changed
+// reaches the devices, a device that chose its kinds before this one
+// existed included when it wanted intrusions.
+func TestASignInToThePanelIsPushed(t *testing.T) {
+	at := time.Date(2026, 12, 10, 11, 0, 0, 0, time.UTC)
+	m, ok := For(events.Event{Type: "auth.login", Time: at, Message: "operator logged in with passkey phone", Data: map[string]any{"ip": "203.0.113.9"}})
+	if !ok || m.Kind != KindAccess || !strings.Contains(m.Body, "203.0.113.9") || !strings.Contains(m.Body, "passkey phone") {
+		t.Fatalf("%v %+v", ok, m)
+	}
+	other, _ := For(events.Event{Type: "auth.login", Time: at.Add(time.Second), Data: map[string]any{"ip": "203.0.113.9"}})
+	if other.Tag == m.Tag {
+		t.Fatalf("two sign-ins share the tag %q: the second would replace the first on the device", m.Tag)
+	}
+	for _, typ := range []string{"auth.user_login", "auth.passkey_added", "auth.token_created", "auth.password_set", "auth.panel_access", "auth.panel_opened", "inbound.panel_key"} {
+		if m, ok := For(events.Event{Type: typ}); !ok || m.Kind != KindAccess {
+			t.Fatalf("%s: %v %+v", typ, ok, m)
+		}
+	}
+	if _, ok := For(events.Event{Type: "auth.login_failed", Data: map[string]any{"ip": "203.0.113.9"}}); ok {
+		t.Fatal("a wrong password is the bans' to count, not a push each")
+	}
+	if !wants(Subscription{Kinds: []string{KindIntrusion}}, KindAccess) {
+		t.Fatal("a device that wanted intrusions before access existed does not hear of a sign-in")
+	}
+	if wants(Subscription{Kinds: []string{KindRepo}}, KindAccess) {
+		t.Fatal("a device that wants repositories only got a sign-in")
+	}
+	if !validKind(KindAccess) {
+		t.Fatal("a device cannot choose access")
+	}
+}
