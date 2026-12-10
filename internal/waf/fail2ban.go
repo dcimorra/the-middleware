@@ -39,6 +39,12 @@ type BanPolicy struct {
 	BanMinutes int `json:"ban_minutes,omitempty"`
 	Factor     int `json:"factor,omitempty"`
 	MaxBanDays int `json:"max_ban_days,omitempty"`
+	// NoLearn stops learning scanner paths from the banned (learn.go);
+	// what was learned is kept and still counts.
+	NoLearn bool `json:"no_learn,omitempty"`
+	// NoShare keeps this node's bans and lessons to itself and takes none
+	// from the other nodes of the network (share.go).
+	NoShare bool `json:"no_share,omitempty"`
 }
 
 // Effective fills the defaults.
@@ -47,7 +53,7 @@ func (b *BanPolicy) Effective() BanPolicy {
 	if b == nil {
 		return out
 	}
-	out.Off = b.Off
+	out.Off, out.NoLearn, out.NoShare = b.Off, b.NoLearn, b.NoShare
 	if b.MaxRetry > 0 {
 		out.MaxRetry = b.MaxRetry
 	}
@@ -194,7 +200,11 @@ func (w *WAF) Strike(ip net.IP, weight int, reason, host, path string) bool {
 	}
 	w.mu.RUnlock()
 	msg := fmt.Sprintf("banned: %s", strings.Join(lastN(what, 3), "; "))
-	return w.block(ip, bp.BanFor(strikes), msg, "fail2ban", true) == nil
+	if w.block(ip, bp.BanFor(strikes), msg, "fail2ban", true) != nil {
+		return false
+	}
+	w.banned(ip)
+	return true
 }
 
 func lastN(s []string, n int) []string {

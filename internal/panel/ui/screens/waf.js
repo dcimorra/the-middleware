@@ -217,8 +217,10 @@ export function wafScreen() {
   // ---- bans (fail2ban) ----
   // The settings of the bans and who is being watched: addresses with
   // strikes inside the window, not banned yet.
-  function banForm(global, ban, watched) {
+  function banForm(global, ban, watched, learnedPaths) {
     const on = toggle(t("ban.on"), { checked: !ban.off });
+    const learn = toggle(t("ban.learn"), { checked: !ban.no_learn });
+    const share = toggle(t("ban.share"), { checked: !ban.no_share });
     const num = (v, min, max) => h("input", { type: "number", min: String(min), max: String(max), step: "1", inputmode: "numeric", value: String(v) });
     const retry = num(ban.max_retry, 1, 1000), find = num(ban.find_minutes, 1, 10080), first = num(ban.ban_minutes, 1, 527040);
     const factor = num(ban.factor, 1, 100), ceiling = num(ban.max_ban_days, 1, 366);
@@ -228,6 +230,8 @@ export function wafScreen() {
       h("div", { class: "form-row np-row-5" },
         field(t("ban.retry"), retry), field(t("ban.find"), find), field(t("ban.first"), first),
         field(t("ban.factor"), factor, t("ban.factorHint")), field(t("ban.ceiling"), ceiling)),
+      h("div", { class: "field" }, learn.el, h("div", { class: "hint" }, t("ban.learnHint"))),
+      h("div", { class: "field" }, share.el, h("div", { class: "hint" }, t("ban.shareHint"))),
       err, h("div", { class: "form-actions" }, save));
     const form = h("form", { novalidate: true },
       h("div", { class: "field" }, on.el, h("div", { class: "hint" }, t("ban.onHint"))),
@@ -243,7 +247,7 @@ export function wafScreen() {
       save.classList.add("busy");
       err.hidden = true;
       try {
-        await api.put("/waf", { ...global, ban: { off: !on.input.checked, max_retry, find_minutes, ban_minutes, factor: f, max_ban_days } });
+        await api.put("/waf", { ...global, ban: { off: !on.input.checked, max_retry, find_minutes, ban_minutes, factor: f, max_ban_days, no_learn: !learn.input.checked, no_share: !share.input.checked } });
         clean();
         toast(t("ban.saved"), "ok");
       } catch (ex) { err.textContent = ex.message; err.hidden = false; }
@@ -265,7 +269,34 @@ export function wafScreen() {
     return [h("h2", null, t("ban.title")), h("p", { class: "np-lead" }, t("ban.sub")), form,
       h("h3", { class: "np-h3" }, t("ban.watched")),
       rows.length ? table([{ label: t("waf.address") }, { label: t("ban.score"), class: "num" }, { label: t("ban.last") }, { label: t("ban.since") }, { label: "" }], rows, { responsive: true }).el
-        : h("p", { class: "np-none" }, icon("check", { size: 16 }), h("span", null, t("ban.none")))];
+        : h("p", { class: "np-none" }, icon("check", { size: 16 }), h("span", null, t("ban.none"))),
+      ...learnedSection(learnedPaths || [])];
+  }
+
+  // ---- what the bans taught ----
+  // Paths no written list knows, asked for by addresses that were then
+  // banned. Learned ones strike like the written ones; the rest are on
+  // their way, shown so the operator sees it learning before it acts.
+  function learnedSection(list) {
+    const rows = list.map((l) => {
+      const done = l.from || (l.learned && !l.learned.startsWith("0001"));
+      const forget = h("button", { type: "button", class: "btn sm ghost" }, t("learn.forget"));
+      forget.addEventListener("click", async () => {
+        if (!(await confirm({ title: t("learn.forgetQ", { path: l.path }), body: t("learn.forgetHint"), confirmLabel: t("learn.forget") }))) return;
+        try { await api.del("/waf/learned?path=" + encodeURIComponent(l.path)); await refresh(); } catch (ex) { toastError(ex); }
+      });
+      const state = l.from ? t("learn.fromNode", { name: l.from })
+        : done ? t("learn.learned") : t("learn.learning", { n: l.networks, of: 3 });
+      return h("tr", null,
+        cell(h("span", { class: "mono" }, l.path), null, "primary"),
+        cell(h("span", { class: done ? "badge" : "small muted" }, state), t("learn.state")),
+        cell(l.hits ? String(l.hits) : "", t("learn.hits"), "num"),
+        cell(l.last && !l.last.startsWith("0001") ? h("span", { class: "small muted", title: fmtTime(l.last) }, fmtAgo(l.last, t)) : "", t("learn.last")),
+        cell(forget, null, "right"));
+    });
+    return [h("h3", { class: "np-h3" }, t("learn.title")), h("p", { class: "hint" }, t("learn.sub")),
+      rows.length ? table([{ label: t("learn.path") }, { label: t("learn.state") }, { label: t("learn.hits"), class: "num" }, { label: t("learn.last") }, { label: "" }], rows, { responsive: true }).el
+        : h("p", { class: "np-none" }, h("span", null, t("learn.none")))];
   }
 
   // ---- allow list ----
@@ -367,7 +398,7 @@ export function wafScreen() {
     if (!editing(policyCard)) clear(policyCard).append(h("h2", null, t("waf.policy")), h("p", { class: "np-lead" }, t("waf.policyHint")), policyForm(d.global || {}));
     const me = await whoAmI();
     if (force === true || ![...allowCard.querySelectorAll("input")].some((i) => i.value)) clear(allowCard).append(...allowSection(d.global || {}, d.house, me).filter(Boolean));
-    if (!editing(banCard)) clear(banCard).append(...banForm(d.global || {}, d.ban || {}, d.watched).filter(Boolean));
+    if (!editing(banCard)) clear(banCard).append(...banForm(d.global || {}, d.ban || {}, d.watched, d.learned).filter(Boolean));
     clear(blockedCard).append(...[blockedTable(d.blocked, d.recent)].flat(Infinity).filter(Boolean));
     return null;
   }

@@ -273,7 +273,16 @@ sessions are cookies with `Secure`, `HttpOnly`, `SameSite=Strict`. The
 unix socket `data/api.sock` needs no credentials because its file mode is
 the credential. The panel answers through every door so closing the one you
 came in by cannot lock you out, and the VPN module can make it reachable
-through WireGuard only.
+through WireGuard only. Through a Cloudflare tunnel the panel's name asked over
+plain `http://` is sent to `https://` once https has been seen working for
+it (a name the edge has no certificate for stays reachable over http
+rather than locked out): Cloudflare serves http unless told to always use
+https, and a password typed there crossed the internet to the edge in the
+clear. Every sign-in to the panel, and every change to how one gets in (a
+passkey or token made, the password, the access rules or the panel's key
+changed, the panel opened from the shell), is pushed to the operator's
+devices with the address and its country: a stolen password is only
+noticed by whoever is told it was used.
 
 **Password guessing.** Every password door (the panel's login, a site's,
 each zone's) goes through one brake (`internal/brake`): failures are counted
@@ -399,6 +408,32 @@ into the same block list (reason `fail2ban sshd`), so the panel lists it
 with the others. fail2ban lifting it lifts it in the house; lifting it in
 the panel lifts the house's block, while fail2ban keeps SSH closed to that
 address until its own time is up (`fail2ban-client unban <ip>` ends it).
+
+**What the bans learn.** The lists above are written in code, and
+scanners change fashion faster than releases. Every address keeps a short
+memory of the paths it asked for and got a 404; when it is banned, those
+paths are held against it, and a path that addresses from three different
+networks (a /24, a /48) asked for before being banned becomes a scanner
+path of its own: the next address that asks for it and gets an error is
+struck. It counts only on an error, like the written paths; a path any
+site answers with a success is never learned, and a learned one a site
+starts serving is forgotten at once; what every browser asks for and many
+sites miss (`favicon.ico`, `robots.txt`, `apple-touch-icon`…) is never a
+candidate; only fail2ban's bans teach, never the rate limit's. The panel
+lists what was learned and what is being learned, and forgetting a path
+keeps it from being learned again (`data/waf/learned.json`). A learned
+path nobody asks for in three months is forgotten.
+
+**One network, one memory.** A scanner sweeps ranges, not one machine.
+Every two minutes each node of the mesh asks the others for the bans their
+own fail2ban made and the paths they learned (`GET /waf/shared`), and holds
+them: a ban until the time the banning node set, in the kernel too; a path
+as one it learned. A ban taken from another node is never passed on, so it
+cannot echo round the network, and one the banning node lifts is lifted at
+the next exchange. This node's own exemptions win (its allow list, private
+ranges, the address its operator signed in from), and an address its
+operator unblocks is not taken back from another node's ban while a ban
+could last. `ban.no_learn` and `ban.no_share` in the policy turn either off.
 
 Never banned: loopback, the private and CGNAT ranges (the VPN's, the
 mesh's), the allow list, the house's own public addresses, and an address

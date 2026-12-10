@@ -114,6 +114,7 @@ func buildWAF(a *app.App) app.Hook {
 	return hook{wrap: w.Wrap, run: func(ctx context.Context) {
 		w.Run(ctx)
 		go keepHouse(ctx, w)
+		go shareBans(ctx, w, a.Bus)
 	}}
 }
 

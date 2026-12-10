@@ -481,8 +481,11 @@ Autonomous agents the operator creates (`internal/crew`, [crew.md](crew.md)), ea
 Web push (VAPID, aes128gcm) to the operator's devices. What is pushed is a
 closed list: an intrusion (`guard.intrusion`), a critical (`middleware.panic`,
 `deps.critical`), a repository that stopped pulling (`repo.failed`, the first
-of a streak) and a turn that ended in the panel's conversations (not the site
-door's). A device chooses among those kinds; a push service that says a
+of a streak), a way into the house used or changed (`access`: a sign-in to
+the panel by the operator or a user, a passkey or an API token made, the
+password, the access rules or the panel's key changed, the panel opened from
+the shell; with the address and its country) and a turn that ended in the
+panel's conversations (not the site door's). A device chooses among those kinds; a push service that says a
 device is gone (404, 410) gets it forgotten.
 
 | method | path | result |
@@ -754,7 +757,9 @@ through the house takes names off the internet.
 
 | method | path | result |
 | --- | --- | --- |
-| GET | `/waf` | → `{global: policy, blocked: [{ip, until, reason, strikes}], recent: [{ip, hits, status}], attack: {global: rules, counts: {domain or "panel": {served, solved}}}, ban: {off, max_retry, find_minutes, ban_minutes, factor, max_ban_days}, watched: [{ip, score, first, offenses: [{at, reason, host, path}]}], house: [{ip, why}]}`; `policy.allow` is the allow list (`"203.0.113.7 # home"`, CIDRs too; saving it lifts their bans) and `house` the node's and the mesh's own public addresses, allowed by themselves; `policy.ban` sets the bans (defaults 5 attempts in 10 minutes, 60 minutes ×4 per repeat, at most 30 days) |
+| GET | `/waf` | → `{global: policy, blocked: [{ip, until, reason, strikes, by}], recent: [{ip, hits, status}], attack: {global: rules, counts: {domain or "panel": {served, solved}}}, ban: {off, max_retry, find_minutes, ban_minutes, factor, max_ban_days, no_learn, no_share}, watched: [{ip, score, first, offenses: [{at, reason, host, path}]}], house: [{ip, why}], learned: [{path, networks, first, last, learned?, hits?, from?}]}`; `by` is `fail2ban`, `waf` (the rate limit), `operator` or `node:<name>` (a ban another node made, see `/waf/shared`); `learned` are the scanner paths the bans taught, `learned` set once three networks asked, `from` the node that learned it; `policy.allow` is the allow list (`"203.0.113.7 # home"`, CIDRs too; saving it lifts their bans) and `house` the node's and the mesh's own public addresses, allowed by themselves; `policy.ban` sets the bans (defaults 5 attempts in 10 minutes, 60 minutes ×4 per repeat, at most 30 days) |
+| GET | `/waf/shared` | → `{bans: [{ip, until, reason}], learned: [path]}`: what this node offers the other nodes of its network, which ask for it every two minutes: the bans its own fail2ban made (never one taken from another node) and the paths it learned; empty with `ban.no_share` |
+| DELETE | `/waf/learned` | `?path=` → `{ok}`: forget a learned path, and never learn it again on this node |
 | GET | `/waf/you` | → `{ip}`: the address the request came from as the WAF sees it (ask the panel's own node) |
 | PUT | `/waf` | global policy → policy (400 with the field when it does not validate) |
 | POST | `/waf/block` | `{ip, duration?: "1h", reason?}` → `{ok}` (default one day; pushed to the kernel through the helper when it runs) |
