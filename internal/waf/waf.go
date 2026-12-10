@@ -123,6 +123,11 @@ type Entry struct {
 	// Strikes counts the automatic blocks this address earned, so each
 	// new one lasts longer than the last.
 	Strikes int `json:"strikes,omitempty"`
+	// By is who blocked it: "fail2ban", "waf" (the rate limit), the
+	// "operator", or "node:<name>" for a ban another node of the network
+	// made and this one took (share.go). Only fail2ban's are shared, so a
+	// ban goes round the network once and never comes back.
+	By string `json:"by,omitempty"`
 }
 
 // Hit is a recent offender for the panel.
@@ -198,6 +203,13 @@ type WAF struct {
 	// panel, with why each is there. Under mu.
 	house     []netip.Addr
 	houseList []House
+
+	// learn is what the bans taught (learn.go).
+	learn learner
+	// spared are addresses the operator unblocked, with until when no
+	// other node's ban is taken for them (share.go). Under mu, and kept
+	// in blocked.json: the CLI unblocks in a process of its own.
+	spared map[string]time.Time
 }
 
 type compiledPolicy struct {
@@ -232,6 +244,7 @@ func New(opts Options) (*WAF, error) {
 	if err := w.loadBlocked(); err != nil {
 		return nil, err
 	}
+	w.loadLearned()
 	return w, policyErr
 }
 
@@ -432,6 +445,7 @@ func (w *WAF) block(ip net.IP, dur time.Duration, reason, actor string, strike b
 	}
 	e.Until = w.now().Add(dur)
 	e.Reason = reason
+	e.By = actor
 	err := w.saveBlockedLocked()
 	w.mu.Unlock()
 	if err != nil {
@@ -446,7 +460,20 @@ func (w *WAF) block(ip net.IP, dur time.Duration, reason, actor string, strike b
 }
 
 // Unblock removes ip from the list; a missing entry is not an error.
+//
+// An address the operator lets in is not taken back from another node's
+// ban (share.go) for as long as a ban can last: otherwise the next
+// exchange, two minutes later, blocked it again.
 func (w *WAF) Unblock(ip net.IP) error {
+	if ip != nil {
+		w.mu.Lock()
+		days := w.policy.Ban.Effective().MaxBanDays
+		if w.spared == nil {
+			w.spared = map[string]time.Time{}
+		}
+		w.spared[ip.String()] = w.now().Add(time.Duration(days) * 24 * time.Hour)
+		w.mu.Unlock()
+	}
 	return w.unblock(ip, "operator", "")
 }
 
@@ -494,6 +521,9 @@ func (w *WAF) Recent() []Hit {
 
 type blockedFile struct {
 	Blocked []Entry `json:"blocked"`
+	// Spared are the addresses the operator unblocked, until when no
+	// other node's ban is taken for them (share.go).
+	Spared map[string]time.Time `json:"spared,omitempty"`
 }
 
 func (w *WAF) loadBlocked() error {
@@ -519,8 +549,15 @@ func (w *WAF) loadBlocked() error {
 			m[e.IP] = &e
 		}
 	}
+	spared := map[string]time.Time{}
+	for k, until := range f.Spared {
+		if until.After(now) {
+			spared[k] = until
+		}
+	}
 	w.mu.Lock()
 	w.blocked = m
+	w.spared = spared
 	w.blockedMod = st.ModTime()
 	w.mu.Unlock()
 	return nil
@@ -532,6 +569,15 @@ func (w *WAF) saveBlockedLocked() error {
 		f.Blocked = append(f.Blocked, *e)
 	}
 	sort.Slice(f.Blocked, func(i, j int) bool { return f.Blocked[i].IP < f.Blocked[j].IP })
+	now := w.now()
+	for k, until := range w.spared {
+		if until.After(now) {
+			if f.Spared == nil {
+				f.Spared = map[string]time.Time{}
+			}
+			f.Spared[k] = until
+		}
+	}
 	if err := fsx.WriteJSON(w.blockedPath(), f, 0o644); err != nil {
 		return err
 	}
@@ -681,15 +727,34 @@ func (w *WAF) Wrap(next http.Handler) http.Handler {
 			w.refuse(rw, r, ip, "forbidden", http.StatusForbidden)
 			return
 		}
-		if scan := scannerOf(r.URL.Path); scan != "" {
-			rec := &statusOf{ResponseWriter: rw}
-			defer func() {
-				if rec.code >= 400 && rec.code != http.StatusTooManyRequests && rec.code < 500 {
+		// Every answer is looked at: a 404 is remembered for learning
+		// (learn.go), a success tells it a site serves the path, and a
+		// scanner's path, written or learned, strikes on an error.
+		scan := scannerOf(r.URL.Path)
+		learned := false
+		if scan == "" {
+			scan = w.learnedOf(r.URL.Path)
+			learned = scan != ""
+		}
+		rec := &statusOf{ResponseWriter: rw}
+		path := r.URL.Path
+		defer func() {
+			switch {
+			case rec.code == 0:
+			case rec.code < 400:
+				w.answered(path)
+			case scan != "" && rec.code != http.StatusTooManyRequests && rec.code < 500:
+				if learned {
+					w.hitLearned(path)
+					w.Strike(ip, 1, scan, host, r.URL.RequestURI())
+				} else {
 					w.Strike(ip, 1, "scanner "+scan, host, r.URL.RequestURI())
 				}
-			}()
-			rw = rec
-		}
+			case rec.code == http.StatusNotFound || rec.code == http.StatusGone:
+				w.missed(ip, path)
+			}
+		}()
+		rw = rec
 		var site Site
 		isSite := false
 		if w.opts.LookupRequest != nil {
@@ -807,6 +872,7 @@ func (w *WAF) Run(ctx context.Context) {
 				if n%12 == 0 {
 					w.evict()
 					w.pruneOffenders()
+					w.pruneLearned()
 				}
 			}
 		}

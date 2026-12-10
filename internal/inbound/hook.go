@@ -101,6 +101,10 @@ type Hook struct {
 	vpnLocal   atomic.Pointer[netip.Addr]
 	// relayIn serves what other nodes relay here (relay.go).
 	relayIn *chanListener
+	// panelSeenHTTPS: the panel's name has come through the tunnel over
+	// https, so https works for it and plain http can be sent there
+	// (panelToHTTPS).
+	panelSeenHTTPS atomic.Bool
 }
 
 // IdleTimeout is how long a keep-alive connection through a door may wait
@@ -185,6 +189,11 @@ func (h *Hook) Wrap(next http.Handler) http.Handler {
 		if h.isPanel(host) && h.panelKeyGate(w, r) {
 			return
 		}
+		// After the gates: a panel kept hidden answers as a name nobody
+		// serves, and a redirect would say it is there.
+		if door == Tunnel && h.panelToHTTPS(w, r, host) {
+			return
+		}
 		if !h.isPanel(host) {
 			st := h.file.get()
 			if (door == Tunnel && !st.Tunnel.Open) || (door == Ports && !st.Ports.Open) || (door == Local && !st.Local.Open) {
@@ -248,6 +257,44 @@ func (h *Hook) upgrade(w http.ResponseWriter, r *http.Request, host string) bool
 		return false
 	}
 	if strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https") || !h.ForceHTTPS(host) {
+		return false
+	}
+	code := http.StatusPermanentRedirect
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		code = http.StatusMovedPermanently
+	}
+	http.Redirect(w, r, "https://"+host+r.URL.RequestURI(), code)
+	return true
+}
+
+// panelToHTTPS sends the panel's name, asked over plain http through the
+// tunnel, to https, and says whether it did. upgrade leaves the panel out
+// because force_https is a site's manifest and the panel has none; so a
+// login typed at http://panel crossed the internet to the edge in the
+// clear whenever Cloudflare was not told to always use https, which is
+// its default.
+//
+// Only once https has been seen working for the name through the tunnel:
+// a panel name the edge has no certificate for (a name two levels deep,
+// outside Cloudflare's universal certificate) is reachable over http
+// alone, and sending it to https would lock the operator out. Kept in
+// memory: after a restart the first https request, which the panel's own
+// page makes as soon as it is open, turns it back on. Only the
+// cloudflared's own header counts, never its absence: a plain loopback
+// client (an ssh forward to localhost) names no edge and keeps http.
+func (h *Hook) panelToHTTPS(w http.ResponseWriter, r *http.Request, host string) bool {
+	if host == "" || host != h.panelDomain() {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))) {
+	case "https":
+		h.panelSeenHTTPS.Store(true)
+		return false
+	case "http":
+		if !h.panelSeenHTTPS.Load() {
+			return false
+		}
+	default:
 		return false
 	}
 	code := http.StatusPermanentRedirect

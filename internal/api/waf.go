@@ -53,7 +53,29 @@ func (s *Server) RegisterWAF(o WAFOptions) {
 			house = []waf.House{}
 		}
 		return map[string]any{"global": pol, "blocked": blocked, "recent": recent, "attack": att,
-			"ban": pol.Ban.Effective(), "watched": wf.Watched(), "house": house}, nil
+			"ban": pol.Ban.Effective(), "watched": wf.Watched(), "house": house, "learned": wf.LearnedPaths()}, nil
+	})
+	// The other nodes of the network ask this every couple of minutes
+	// (cmd/middleware/wafmesh.go): what one node's bans learn, every node
+	// holds.
+	s.Handle("GET", p+"/shared", "What this node offers the other nodes of its network: the bans its own fail2ban made and the scanner paths it learned", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		wf, err := need()
+		if err != nil {
+			return nil, err
+		}
+		return wf.Shared(), nil
+	})
+	s.Handle("DELETE", p+"/learned", "Forget a learned scanner path (?path=) and never learn it again on this node", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		wf, err := need()
+		if err != nil {
+			return nil, err
+		}
+		path := r.URL.Query().Get("path")
+		if strings.TrimSpace(path) == "" {
+			return nil, Errorf(http.StatusBadRequest, "path: which learned path to forget")
+		}
+		wf.ForgetLearned(path)
+		return OK, nil
 	})
 	// The panel asks its own node, never one through the mesh: the node
 	// at the other end would see the node that relayed the call, not the

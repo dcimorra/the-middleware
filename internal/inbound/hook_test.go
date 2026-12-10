@@ -755,9 +755,26 @@ func TestANameKeptToHTTPSIsSentThereBeforeAnythingElse(t *testing.T) {
 	if w := do("GET", "b.test", "/", "http"); w.Code != 200 {
 		t.Fatalf("unmarked name: %d %q", w.Code, w.Header().Get("Location"))
 	}
-	// The panel is never sent anywhere by a site's setting.
+	// The panel is never sent anywhere by a site's setting, nor before
+	// https has been seen working for its name: a name the edge has no
+	// certificate for is reachable over http alone.
 	if w := do("GET", "panel.test", "/", "http"); w.Code != 200 {
 		t.Fatalf("panel: %d", w.Code)
+	}
+	if w := do("GET", "panel.test", "/", "https"); w.Code != 200 {
+		t.Fatalf("panel over https: %d", w.Code)
+	}
+	// Once it has, plain http through the tunnel goes to https: a login
+	// typed at http://panel must not cross the internet in the clear.
+	if w := do("GET", "panel.test", "/x?y=1", "http"); w.Code != 301 || w.Header().Get("Location") != "https://panel.test/x?y=1" {
+		t.Fatalf("panel over http after https: %d %q", w.Code, w.Header().Get("Location"))
+	}
+	if w := do("POST", "panel.test", "/api/v1/auth/login", "http"); w.Code != 308 {
+		t.Fatalf("panel login over http: %d", w.Code)
+	}
+	// A loopback client that names no edge (an ssh forward) keeps http.
+	if w := do("GET", "panel.test", "/", ""); w.Code != 200 {
+		t.Fatalf("panel from loopback: %d", w.Code)
 	}
 	// The CA still reads its challenge over plain http.
 	h.hook.Solver.Present(context.Background(), "a.test", "tok", "tok.thumb")

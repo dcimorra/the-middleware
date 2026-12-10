@@ -268,7 +268,11 @@ func wants(sub Subscription, kind string) bool {
 		return true
 	}
 	for _, k := range sub.Kinds {
-		if k == kind {
+		// A device that chose its kinds before KindAccess existed and
+		// wanted intrusions wants to hear of a way in being used too:
+		// without this, the sign-in alerts reached nobody who had ever
+		// unticked a box.
+		if k == kind || (kind == KindAccess && k == KindIntrusion) {
 			return true
 		}
 	}

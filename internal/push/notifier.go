@@ -2,11 +2,13 @@ package push
 
 import (
 	"context"
+	"net"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/dcimorra/the-middleware/internal/events"
+	"github.com/dcimorra/the-middleware/internal/geoip"
 )
 
 // The kinds of notification, a closed list: what a device can ask for,
@@ -25,13 +27,20 @@ const (
 	// KindTurn is a conversation's turn ending, for whoever left the
 	// panel while the agent worked.
 	KindTurn = "turn"
+	// KindAccess is a way into the house used or changed: a sign-in to
+	// the panel, a passkey or token made, the panel's access rules or its
+	// key changed, the panel opened from the shell. A stolen password is
+	// only seen by whoever is told it was used.
+	KindAccess = "access"
 	// KindTest is the panel's "send a test", delivered whatever a device
 	// chose.
 	KindTest = "test"
 )
 
 // Kinds lists what a device can choose.
-func Kinds() []string { return []string{KindIntrusion, KindCritical, KindRepo, KindTurn} }
+func Kinds() []string {
+	return []string{KindIntrusion, KindAccess, KindCritical, KindRepo, KindTurn}
+}
 
 func validKind(k string) bool {
 	for _, x := range Kinds() {
@@ -51,6 +60,9 @@ func For(e events.Event) (Message, bool) {
 			return "/#/events"
 		}
 		return "/#/sites/" + url.PathEscape(site) + "/" + tab
+	}
+	if m, ok := accessFor(e); ok {
+		return m, true
 	}
 	switch e.Type {
 	case "guard.intrusion":
@@ -129,6 +141,47 @@ func For(e events.Event) (Message, bool) {
 			title, body = "The agent stopped with an error in "+domain, e.Message
 		}
 		return Message{Kind: KindTurn, Title: title, Body: body, URL: where, Tag: "turn-" + site}, true
+	}
+	return Message{}, false
+}
+
+// accessFor maps the events that say a way into the house was used or
+// changed. Each has its own tag, so two sign-ins are two notifications and
+// neither replaces the other on the device.
+func accessFor(e events.Event) (Message, bool) {
+	ip, _ := e.Data["ip"].(string)
+	from := ""
+	if ip != "" {
+		from = "From " + ip
+		if cc := geoip.Country(net.ParseIP(ip)); cc != "" {
+			from += " (" + cc + ")"
+		}
+		from += ". "
+	}
+	msg := func(title, body, where string) (Message, bool) {
+		return Message{Kind: KindAccess, Title: title, Body: strings.TrimSpace(from + body), URL: where,
+			Tag: "access-" + e.Type + "-" + e.Time.UTC().Format(time.RFC3339Nano)}, true
+	}
+	const notYou = "Not you? Change the password and remove what you do not know in Settings → Access."
+	switch e.Type {
+	case "auth.login":
+		return msg("Someone signed in to the panel", e.Message+". "+notYou, "/#/settings")
+	case "auth.user_login":
+		name, _ := e.Data["name"].(string)
+		return msg("User "+name+" signed in", e.Message+".", "/#/settings")
+	case "auth.passkey_added":
+		return msg("A passkey was added to the panel", e.Message+". "+notYou, "/#/settings")
+	case "auth.token_created":
+		name, _ := e.Data["name"].(string)
+		return msg("An API token was created", "Token "+name+": it opens the API without a password. "+notYou, "/#/settings")
+	case "auth.password_set":
+		return msg("The panel's password was changed", "Every open session of the operator was closed.", "/#/settings")
+	case "auth.panel_access":
+		return msg("The panel's access rules changed", e.Message+".", "/#/settings")
+	case "auth.panel_opened":
+		return msg("The panel was opened from the shell", e.Message+": its address lists and closed password are lifted until then.", "/#/settings")
+	case "inbound.panel_key":
+		return msg("The panel's key changed", e.Message+".", "/#/settings")
 	}
 	return Message{}, false
 }
