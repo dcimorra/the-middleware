@@ -126,11 +126,15 @@ export function chatTab(domain) {
   // Only a panel conversation of a site with an id: the site's first one
   // and the ones its code opened are of their site alone.
   const sitesBtn = h("button", { type: "button", class: "btn ghost sm", hidden: true }, icon("chats"), t("chat.editSites"));
-  let curSites = [];
-  const sitesEditable = () => !house && !cur.draft && cur.name !== domain && cur.origin === "panel";
+  // Decided from the conversation the house answered, not from what this
+  // screen believes is open: judged from the screen's own record, the
+  // operator saw a conversation of four sites with its chips and without
+  // the way to add a fifth, the release after adding one from there.
+  let shown = null;
+  const sitesEditable = () => Boolean(!house && shown && !shown.draft && shown.id && shown.domain === domain && (!shown.origin || shown.origin === "panel"));
   function showSites(conv) {
     const others = (conv && conv.sites) || [];
-    curSites = others;
+    shown = conv && !cur.draft ? conv : null;
     clear(sitesBar);
     sitesBtn.hidden = !sitesEditable();
     sitesBar.hidden = others.length === 0;
@@ -145,7 +149,7 @@ export function chatTab(domain) {
   async function editSites() {
     if (!sitesEditable()) return;
     const conv = cur;
-    const saved = await editChatSites({ domain, id: idOf(conv), sites: curSites, running: Boolean(running) });
+    const saved = await editChatSites({ domain, id: shown.id, sites: shown.sites || [], running: Boolean(running) });
     if (!saved || cur !== conv) return;
     // The picker's label counts the sites ("· +3 sitios").
     fillPicker().catch(() => {});
