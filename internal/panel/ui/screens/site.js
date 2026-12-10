@@ -137,7 +137,14 @@ export function siteScreen({ domain, tab, query }) {
       case "manifest": view = manifestTab(domain); break;
       case "logs": view = logsTab(domain, pickLog); break;
       case "files": view = filesTab(domain); break;
-      case "chat": view = chatTab(domain); break;
+      case "chat": {
+        // A push for a finished turn links to its conversation
+        // (?c=<id>): without this it opened the site's last used one.
+        const c = query && query.get("c");
+        if (c && /^[0-9a-f]{1,32}$/.test(c)) store.set("openChat", { domain, id: c });
+        view = chatTab(domain);
+        break;
+      }
       case "tasks": view = siteTasksTab(domain); break;
       case "backups": view = backupsTab(domain); break;
       case "database": view = databaseTab(domain); break;
