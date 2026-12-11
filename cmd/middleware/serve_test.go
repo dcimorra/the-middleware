@@ -647,7 +647,7 @@ func TestServeAnswersEverySectionOfTheAPI(t *testing.T) {
 	for r := range documented {
 		// A module's own routes are served through its mount, which the
 		// registry lists as one entry; they are checked by the module.
-		if _, path, _ := strings.Cut(r, " "); strings.HasPrefix(path, "/modules/vpn") || strings.HasPrefix(path, "/modules/storage") || strings.HasPrefix(path, "/modules/{agent}") {
+		if _, path, _ := strings.Cut(r, " "); strings.HasPrefix(path, "/modules/vpn") || strings.HasPrefix(path, "/modules/storage") || strings.HasPrefix(path, "/modules/voice") || strings.HasPrefix(path, "/modules/{agent}") {
 			continue
 		}
 		if !live[r] {
