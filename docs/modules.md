@@ -383,42 +383,6 @@ its name.
   (SSH there), `ftps`, `webdav` (`https://uXXXXX.your-storagebox.de`) or
   `smb` (share `backup`).
 
-## voice
-
-Speakers that talk to the house: an Amazon Echo freed with
-[hassmic](https://github.com/Gamer92000/echo-dot-assist) (or any ESPHome
-voice device that can dial out) is let in by its own key, and what is said
-to it goes to the conversations. No Home Assistant and nothing else at
-home: the speaker **dials the node** (ESPHome's `api: outgoing_connection`,
-hassmic's `OUTGOING=` with the dial-out patch), speaks the ESPHome native
-API over Noise (`Noise_NNpsk0_25519_ChaChaPoly_SHA256`, written here), and
-the node drives it from there.
-
-- **Needs**: all optional. `port` (6054, ESPHome's own; the replies are
-  served on the next one), `host` (the address the speakers dial; empty is
-  the node's public address), `whisper` (`base`, `small`, `medium`),
-  `voice` (a Piper voice), `language` (`es`).
-- **Installs**: [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)'s two
-  command-line programs (from its PyPI wheel, sha256-checked) and the
-  chosen Whisper and Piper models, under `data/voice/`. Speech is
-  understood and spoken on the node; nothing leaves it.
-- **Adding a speaker**: its card makes a 32-byte key and shows, once, the
-  two lines for `hassmic.conf` (`OUTGOING=host:port`,
-  `OUTGOING_KEY=…`). The first device that connects with it becomes that
-  speaker (its MAC is bound); one speaker at a time may be waiting.
-- **Talking**: the node endpoints the speech (hassmic has no VAD of its
-  own), transcribes it, and either acts («para», «¿cómo va?», «repite»,
-  «¿dónde estás?», «nueva conversación en ejemplo.com», «cambia a la
-  casa») or sends it to the speaker's conversation. The reply is spoken
-  from the agent's «Voz:» line; a job that takes longer than 20 seconds
-  is promised («Me pongo con ello…») and announced when it ends.
-- **Ring, voice, buttons, actions**: the light ring is the device's light
-  entity (colour, brightness, effects); text can be announced; buttons and
-  hassmic's actions (`light_ring_live_frame`…) are reachable by API.
-- **Stored**: `data/voice/devices.json`, keys encrypted with the modules'
-  key. A removed speaker's key stops working at once.
-- **Node-bound**: speakers dial one node and are never propagated.
-
 ## docker
 
 Run a site as a container instead of a process: `run.runtime: "docker"` in
