@@ -1180,6 +1180,23 @@ carried to another.
 | POST | `/modules/storage/destinations/{name}/test` | → `{ok, lines: [{ok, text}]}`: a small file written under `middleware-test/`, listed, read back, compared and deleted |
 | POST | `/modules/storage/destinations/{name}/key` | `{private?}` → the destination: a new SSH key, or the one given (OpenSSH or PEM, without a passphrase) |
 
+## Voice speakers
+
+The voice module's speakers (docs/modules.md). `ref` is the speaker's id
+in the panel; the device's MAC is `id` once it has connected.
+
+| method | path | result |
+| --- | --- | --- |
+| GET | `/modules/voice/devices` | → `{devices: [{ref, id?, label, name?, model?, added, last_seen?, online, waiting, domain?, conversation?}], listening, error?, server, installed}` |
+| POST | `/modules/voice/devices` | `{label}` → 201 `{ref, label, key, server, conf}`: the key is shown only here; `conf` is the two lines for `hassmic.conf`. 409 while another speaker still waits for its first connection |
+| PUT | `/modules/voice/devices/{ref}` | `{label}` → `{ref, label}` |
+| DELETE | `/modules/voice/devices/{ref}` | → `{removed}`; its link is closed and its key stops working |
+| POST | `/modules/voice/devices/{ref}/say` | `{text}` → `{said}`: spoken through the speaker's announce |
+| POST | `/modules/voice/devices/{ref}/ring` | `{light?, on?, rgb?: [r,g,b] 0–255, brightness?: 0–1, effect?, transition_ms?, flash_ms?}` → `{light}` |
+| GET | `/modules/voice/devices/{ref}/entities` | → `{info, entities, lights}` as the device lists them |
+| POST | `/modules/voice/devices/{ref}/press` | `{button}` → `{pressed}` |
+| POST | `/modules/voice/devices/{ref}/action` | `{name, args}` → `{done}`: one of the device's actions (ESPHome services) |
+
 ## Guard
 
 | method | path | result |
