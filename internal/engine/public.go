@@ -32,6 +32,13 @@ type PublicHost interface {
 	Open(ctx context.Context, ports []manifest.PublicPort) error
 }
 
+// SetHousePublic gives the engine the house's own public ports, beside
+// the sites': the speakers' port of the voice module, which devices on the
+// internet dial. They go into the same set the helper is handed, since it
+// replaces what it opened with each set (helper.PortsOpen): opened apart,
+// the next set of the sites' would close them.
+func (e *Engine) SetHousePublic(f func() []manifest.PublicPort) { e.housePublic.Store(&f) }
+
 // SetPublic installs the PublicHost after the engine was built, as
 // SetSiteEnv does for the same reason.
 func (e *Engine) SetPublic(h PublicHost) { e.public.Store(&h) }
@@ -137,6 +144,14 @@ func (e *Engine) publicWantedLocked() []manifest.PublicPort {
 					seen[p.String()] = true
 					out = append(out, p)
 				}
+			}
+		}
+	}
+	if f := e.housePublic.Load(); f != nil && *f != nil {
+		for _, p := range (*f)() {
+			if !seen[p.String()] {
+				seen[p.String()] = true
+				out = append(out, p)
 			}
 		}
 	}

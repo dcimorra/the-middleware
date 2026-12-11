@@ -68,6 +68,7 @@ type Engine struct {
 	// is the set last opened on the machine, publicNext when a failed
 	// open is tried again, publicErr the failure last said.
 	public       atomic.Pointer[PublicHost]
+	housePublic  atomic.Pointer[func() []manifest.PublicPort]
 	publicSynced bool
 	publicKey    string
 	publicNext   time.Time

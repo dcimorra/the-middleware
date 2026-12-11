@@ -21,8 +21,10 @@ import (
 	"github.com/dcimorra/the-middleware/internal/modules/github"
 	"github.com/dcimorra/the-middleware/internal/modules/openspec"
 	storagemod "github.com/dcimorra/the-middleware/internal/modules/storage"
+	voicemod "github.com/dcimorra/the-middleware/internal/modules/voice"
 	"github.com/dcimorra/the-middleware/internal/settings"
 	"github.com/dcimorra/the-middleware/internal/storage"
+	"github.com/dcimorra/the-middleware/internal/voice"
 )
 
 func init() {
@@ -49,6 +51,9 @@ type moduleSet struct {
 	DNS []*dnsapi.Module
 	// Storage is the node's places outside itself for the backups.
 	Storage *storagemod.Module
+	// Voice is the speakers that dial this node; its conversations are
+	// wired in wire.go, where the chat manager is known.
+	Voice *voicemod.Module
 }
 
 var (
@@ -99,13 +104,23 @@ func buildModules(root string, bus *events.Bus, restart func(context.Context, st
 	}
 	stm := storagemod.New(mgr, st)
 	mgr.Register(stm)
+	box, err := modules.OpenBoxSecrets(root)
+	if err != nil {
+		return nil, err
+	}
+	vst, err := voice.OpenStore(root, box)
+	if err != nil {
+		return nil, err
+	}
+	vm := voicemod.New(mgr, vst, &voicemod.Brain{})
+	mgr.Register(vm)
 	// The VPN and the agent modules are built in wire.go: they need the
 	// helper, the secrets box and the provider registry, which this file
 	// does not know about.
 	if err := registerExtraModules(mgr, root, bus, dm); err != nil {
 		return nil, err
 	}
-	return &moduleSet{Manager: mgr, Cloudflare: cf, GitHub: gh, Deps: dm, OpenSpec: osp, DNS: dnsMods, Storage: stm}, nil
+	return &moduleSet{Manager: mgr, Cloudflare: cf, GitHub: gh, Deps: dm, OpenSpec: osp, DNS: dnsMods, Storage: stm, Voice: vm}, nil
 }
 
 // modulesHook builds the registry at start so a bad secret key fails the
@@ -121,6 +136,7 @@ func (modulesHook) Run(ctx context.Context, a *app.App) error {
 		return err
 	}
 	go set.Cloudflare.Connector.Run(ctx)
+	go set.Voice.Run(ctx)
 	return nil
 }
 
