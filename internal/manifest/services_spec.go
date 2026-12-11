@@ -132,6 +132,7 @@ func ServiceSpecOn(site, dir, name string, m *Manifest, addr ServiceAddr, public
 	if docker && sv.Run.Docker.Build != "" {
 		spec.Fingerprint = Fingerprint(dir, watched(sv.Run.Docker))
 	}
+	dockerLimits(spec, m.Limits, name)
 	spec.Rehash()
 	return spec, nil
 }

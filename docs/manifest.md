@@ -357,9 +357,41 @@ killed inside that leaf, fails its health check, and the old one keeps
 serving untouched. The leaf's ceiling is lifted at the switch, and empty
 leaves are swept.
 
-The block applies to process-runtime pieces: a docker piece lives in the
-daemon's cgroup and keeps `docker.*`. The site's page has a «Recursos» tab
-that sets `memory`, `cpus` and `cpu_weight` with a bar each, the machine as
+**Docker containers** live in the daemon's cgroup, not in the site's, so
+their part of the block reaches them through docker's own flags, and each
+container has numbers of its own:
+
+```json
+"limits": { "memory": "2g", "services": { "db": { "memory": "12g", "cpus": 4 } } }
+```
+
+- A site whose **run** is docker: its container is the site, so it takes
+  the block's own `memory`, `cpus`, `cpu_weight` and `pids` once the
+  manifest has a `limits` block.
+- A **docker service** takes its entry in `limits.services.<name>`
+  (`memory`, `cpus`, `cpu_weight` on the cgroup's scale, `pids`), never the
+  block's own fields: those are the site's processes (process services,
+  process workers, tasks), and a database beside them needs a number of
+  its own. A name that is no docker service of the site is ignored.
+
+Where the block says nothing for a container (no block, or a service with
+no entry), `docker.memory`, `docker.cpus`, `docker.cpu_weight` and
+`docker.pids` hold it, as they always did: nothing changes until someone
+writes it. Once it does, those `docker.*` fields no longer count.
+`cpu_weight` becomes docker's cpu-shares (100 → 1024); `pids` unset is a
+container's 1024. `memory_high` has no docker flag that means it and is
+not passed, and the house's `sites.default_limits` are not laid under a
+container (its flags are part of its revision, and a settings change would
+restart every docker site). Because the flags are in the revision, a
+change starts the container again: handed over where the piece hands
+over, restarted in place where it does not (a service with no domains,
+such as a database, is down for those seconds). Docker workers keep
+`docker.*`.
+
+The site's page has a «Recursos» tab
+that sets `memory`, `cpus` and `cpu_weight` with a bar each (and the same
+three for each docker service's container, starting from its `docker.*`
+until saved; a save writes an entry for every container), the machine as
 its scale and what the site uses now marked on it, and keeps the rest of the
 block; only the owner changes it. Changes take effect live, on the next
 reconcile, without a restart. Whatever the block leaves out comes from the

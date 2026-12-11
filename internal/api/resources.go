@@ -23,6 +23,41 @@ type SiteResources struct {
 	// Use is the group's: bytes now, the most it held, kills at the
 	// ceiling, and CPU time in microseconds (a rate between two reads).
 	Use *ResourcesUse `json:"use,omitempty"`
+	// Docker are the site's containers (its run, its docker services)
+	// with the docker.* each was written with: what holds a container
+	// until the limits block speaks for it (manifest.Limits.Container),
+	// and what the card starts its bars from until then.
+	Docker []ResourcesDocker `json:"docker,omitempty"`
+}
+
+// ResourcesDocker is one container's docker.* limits; Service is empty
+// for the site's run.
+type ResourcesDocker struct {
+	Service   string  `json:"service,omitempty"`
+	Memory    string  `json:"memory,omitempty"`
+	CPUs      float64 `json:"cpus,omitempty"`
+	CPUWeight int     `json:"cpu_weight,omitempty"`
+	Pids      int     `json:"pids,omitempty"`
+}
+
+// dockerPieces are the site's containers that the limits block reaches,
+// in the order the manifest's services are named. Docker workers keep
+// docker.*: a worker is not handed over, so a page save would restart
+// the site's database under it.
+func dockerPieces(m *manifest.Manifest) []ResourcesDocker {
+	var out []ResourcesDocker
+	add := func(service string, r *manifest.Run) {
+		if r == nil || r.Runtime != "docker" || r.Docker == nil {
+			return
+		}
+		d := r.Docker
+		out = append(out, ResourcesDocker{Service: service, Memory: d.Memory, CPUs: d.CPUs, CPUWeight: d.CPUWeight, Pids: d.Pids})
+	}
+	add("", m.Run)
+	for _, name := range m.ServiceNames() {
+		add(name, m.Services[name].Run)
+	}
+	return out
 }
 
 type ResourcesMachine struct {
@@ -56,6 +91,7 @@ func (s *Server) RegisterSiteResources(machine cgroups.Machine, applied func() b
 		out := SiteResources{Machine: ResourcesMachine{CPUs: machine.CPUs, Memory: machine.Memory}}
 		if site.Manifest != nil {
 			out.Limits = site.Manifest.Limits
+			out.Docker = dockerPieces(site.Manifest)
 		}
 		if st := s.opts.Settings; st != nil {
 			out.Defaults = st().Sites.DefaultLimits

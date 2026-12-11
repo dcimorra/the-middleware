@@ -81,7 +81,25 @@ func Resolve(domain, siteDir string, m *Manifest) (*Spec, error) {
 	if m.Run == nil {
 		return nil, fmt.Errorf("%s: no run section", domain)
 	}
-	return resolveRun(domain, siteDir, m.Node, m.Run, nil)
+	spec, err := resolveRun(domain, siteDir, m.Node, m.Run, nil)
+	if err != nil {
+		return nil, err
+	}
+	dockerLimits(spec, m.Limits, "")
+	return spec, nil
+}
+
+// dockerLimits puts the site's limits for this container on its docker
+// section (Limits.Container). The flags are in the revision, so a change
+// is a new generation with them; a container the block says nothing for
+// keeps the revision it had.
+func dockerLimits(spec *Spec, l *Limits, service string) {
+	c := l.Container(service)
+	if c == nil || spec.Runtime != "docker" || spec.Docker == nil {
+		return
+	}
+	spec.Docker = c.ForDocker(spec.Docker)
+	spec.Rehash()
 }
 
 // resolveRun is Resolve for one run section, with more variables than
