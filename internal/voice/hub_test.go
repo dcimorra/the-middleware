@@ -86,22 +86,7 @@ func (b *fakeBrain) Stop(name string) error                 { return nil }
 
 func wav(rate, ms int) []byte {
 	n := rate * ms / 1000 * 2
-	b := make([]byte, 44+n)
-	copy(b, "RIFF")
-	put32(b[4:], uint32(36+n))
-	copy(b[8:], "WAVEfmt ")
-	put32(b[16:], 16)
-	b[20], b[22] = 1, 1
-	put32(b[24:], uint32(rate))
-	put32(b[28:], uint32(rate*2))
-	b[32], b[34] = 2, 16
-	copy(b[36:], "data")
-	put32(b[40:], uint32(n))
-	return b
-}
-
-func put32(b []byte, v uint32) {
-	b[0], b[1], b[2], b[3] = byte(v), byte(v>>8), byte(v>>16), byte(v>>24)
+	return append(wavHeader(rate, n), make([]byte, n)...)
 }
 
 func TestStoreBindsANewDeviceToTheFirstMACThatHoldsItsKey(t *testing.T) {
