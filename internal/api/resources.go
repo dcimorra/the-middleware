@@ -23,10 +23,10 @@ type SiteResources struct {
 	// Use is the group's: bytes now, the most it held, kills at the
 	// ceiling, and CPU time in microseconds (a rate between two reads).
 	Use *ResourcesUse `json:"use,omitempty"`
-	// Docker are the site's containers (its run, its services) with the
-	// docker.* each was written with. While the manifest has no limits
-	// block those are what hold them, and the page says so; once it has
-	// one, the block does (manifest.Limits.ForDocker).
+	// Docker are the site's containers (its run, its docker services)
+	// with the docker.* each was written with: what holds a container
+	// until the limits block speaks for it (manifest.Limits.Container),
+	// and what the card starts its bars from until then.
 	Docker []ResourcesDocker `json:"docker,omitempty"`
 }
 

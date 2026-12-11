@@ -85,19 +85,20 @@ func Resolve(domain, siteDir string, m *Manifest) (*Spec, error) {
 	if err != nil {
 		return nil, err
 	}
-	dockerLimits(spec, m.Limits)
+	dockerLimits(spec, m.Limits, "")
 	return spec, nil
 }
 
-// dockerLimits puts the site's limits block on a container's docker
-// section (Limits.ForDocker). The flags are in the revision, so a block
-// saved from the page is a new generation with them, handed over like a
-// deploy; a site without a block keeps the revision it had.
-func dockerLimits(spec *Spec, l *Limits) {
-	if l == nil || spec.Runtime != "docker" || spec.Docker == nil {
+// dockerLimits puts the site's limits for this container on its docker
+// section (Limits.Container). The flags are in the revision, so a change
+// is a new generation with them; a container the block says nothing for
+// keeps the revision it had.
+func dockerLimits(spec *Spec, l *Limits, service string) {
+	c := l.Container(service)
+	if c == nil || spec.Runtime != "docker" || spec.Docker == nil {
 		return
 	}
-	spec.Docker = l.ForDocker(spec.Docker)
+	spec.Docker = c.ForDocker(spec.Docker)
 	spec.Rehash()
 }
 

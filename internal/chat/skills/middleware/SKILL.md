@@ -580,10 +580,12 @@ where the copies are and how they are. Details: docs/cluster.md.
 `"limits": { "memory": "1g", "memory_high": "768m", "cpus": 1.5, "cpu_weight": 100, "pids": 2048 }`
 is what every process-runtime piece of the site (instances, process
 workers and services, tasks) may hold together, in the site's own cgroup.
-A docker container of the site's run or services takes the block through
-docker's flags, each container the whole of it, and its `docker.*` limits
-no longer count; only a site with no `limits` at all keeps `docker.*`
-(docker workers always do). Change docker limits in `limits`, not in `docker.*`. `cpu_weight` is 1..10000 with 100 an equal
+A docker run's container takes the block's own fields; a docker service's
+container takes `limits.services.<name>` (`memory`, `cpus`, `cpu_weight`
+on the cgroup scale, `pids`). Where the block has a say over a container,
+its `docker.*` limits no longer count; change them in `limits`, not in
+`docker.*`. Where it has none (no block, or no entry), `docker.*` holds
+(docker workers always). `cpu_weight` is 1..10000 with 100 an equal
 share (not docker's 1024). `cpus` is a hard cap that holds even on an idle
 machine; `cpu_weight` only counts when sites compete, so a site asked to
 "use less CPU" gets a lower weight first, and a cap only when it must never

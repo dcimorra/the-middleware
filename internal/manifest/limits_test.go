@@ -136,18 +136,51 @@ func TestADockerSiteTakesItsLimitsBlockOnceItHasOne(t *testing.T) {
 	}
 }
 
-func TestADockerServiceTakesTheSitesLimitsBlock(t *testing.T) {
+// A docker service's container takes its own entry, never the site's
+// fields: a database and the node processes beside it are two numbers.
+// Without an entry it keeps docker.*.
+func TestADockerServiceTakesItsOwnEntryInTheLimitsBlock(t *testing.T) {
 	m := &Manifest{Version: Version,
-		Services: map[string]*Service{"web": {Run: &Run{Command: []string{"serve"}, Runtime: "docker",
-			Docker: &Docker{Image: "web:1", Memory: "768m"}}}},
-		Limits: &Limits{Memory: "1g", CPUs: 2}}
-	addr := func(string, bool) (string, int, bool) { return "", 0, true }
-	spec, err := ServiceSpec("shop.test", t.TempDir(), "web", m, addr)
+		Services: map[string]*Service{
+			"db":  {Run: &Run{Command: []string{"postgres"}, Runtime: "docker", Docker: &Docker{Image: "postgres:17", Memory: "12g"}}},
+			"web": {Run: &Run{Command: []string{"serve"}, Runtime: "docker", Docker: &Docker{Image: "web:1", Memory: "768m"}}, Domains: []string{"shop.test"}},
+		},
+		Limits: &Limits{Memory: "2g", CPUs: 2, Services: map[string]*ContainerLimits{"db": {Memory: "10g", CPUs: 4, CPUWeight: 200, Pids: 300}}}}
+	if err := m.Limits.Validate("limits"); err != nil {
+		t.Fatal(err)
+	}
+	addr := func(string, bool) (string, int, bool) { return "db", 5432, true }
+	dir := t.TempDir()
+	db, err := ServiceSpec("shop.test", dir, "db", m, addr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d := spec.Docker; d.Memory != "1g" || d.CPUs != 2 {
-		t.Fatalf("service container got %+v", d)
+	if d := db.Docker; d.Memory != "10g" || d.CPUs != 4 || d.CPUWeight != 2048 || d.Pids != 300 {
+		t.Fatalf("db container got %+v", d)
+	}
+	web, err := ServiceSpec("shop.test", dir, "web", m, addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := web.Docker; d.Memory != "768m" || d.CPUs != 0 {
+		t.Fatalf("a service with no entry left docker.*: %+v", d)
+	}
+	// Its revision is the one it had with no block at all.
+	bare := *m
+	bare.Limits = nil
+	before, _ := ServiceSpec("shop.test", dir, "web", &bare, addr)
+	if before.Revision != web.Revision {
+		t.Fatal("a service the block says nothing for got a new revision")
+	}
+	bad := &Limits{Services: map[string]*ContainerLimits{"db": {Memory: "lots"}}}
+	if err := bad.Validate("limits"); err == nil || !strings.Contains(err.Error(), "limits.services.db.memory") {
+		t.Fatalf("a bad entry: %v", err)
+	}
+	// A leftover entry for a service that is gone is no reason to refuse
+	// the manifest.
+	gone := &Manifest{Version: Version, Run: &Run{Command: []string{"x"}}, Limits: &Limits{Services: map[string]*ContainerLimits{"old": {Memory: "1g"}}}}
+	if err := gone.Validate(); err != nil {
+		t.Fatalf("leftover entry refused: %v", err)
 	}
 }
 
