@@ -12,7 +12,6 @@ import { page, load, empty, notice } from "../components/page.js";
 import { icon } from "../lib/icons.js";
 import { openCodeProviders, vendorModels } from "./opencode-providers.js";
 import { storageDestinations } from "./storage-destinations.js";
-import { voiceSpeakers } from "./voice-speakers.js";
 import { usageBlock } from "../components/usage.js";
 
 // The vendors' own modules: a key and their models, run by OpenCode.
@@ -113,8 +112,8 @@ export function modulesScreen() {
   }
 
   const GROUPS = ["connect", "storage", "deploy", "agents", "work", "other"];
-  const GROUP_OF = { storage: "storage", cloudflare: "connect", "dns-rfc2136": "connect", "dns-hetzner": "connect", "dns-desec": "connect", vpn: "connect", github: "deploy", openspec: "work", voice: "work", "agent-claude": "agents", "agent-agy": "agents", "agent-opencode": "agents", "agent-openai": "agents", "agent-deepseek": "agents", "agent-zai": "agents", "agent-kimi": "agents", "agent-qwen": "agents", "agent-mistral": "agents", "agent-xai": "agents" };
-  const ICON_OF = { storage: "drive", cloudflare: "globe", "dns-rfc2136": "globe", "dns-hetzner": "globe", "dns-desec": "globe", vpn: "lock", github: "branch", openspec: "file", voice: "speaker", "agent-claude": "sparkles", "agent-agy": "sparkles", "agent-opencode": "sparkles", "agent-openai": "sparkles", "agent-deepseek": "sparkles", "agent-zai": "sparkles", "agent-kimi": "sparkles", "agent-qwen": "sparkles", "agent-mistral": "sparkles", "agent-xai": "sparkles" };
+  const GROUP_OF = { storage: "storage", cloudflare: "connect", "dns-rfc2136": "connect", "dns-hetzner": "connect", "dns-desec": "connect", vpn: "connect", github: "deploy", openspec: "work", "agent-claude": "agents", "agent-agy": "agents", "agent-opencode": "agents", "agent-openai": "agents", "agent-deepseek": "agents", "agent-zai": "agents", "agent-kimi": "agents", "agent-qwen": "agents", "agent-mistral": "agents", "agent-xai": "agents" };
+  const ICON_OF = { storage: "drive", cloudflare: "globe", "dns-rfc2136": "globe", "dns-hetzner": "globe", "dns-desec": "globe", vpn: "lock", github: "branch", openspec: "file", "agent-claude": "sparkles", "agent-agy": "sparkles", "agent-opencode": "sparkles", "agent-openai": "sparkles", "agent-deepseek": "sparkles", "agent-zai": "sparkles", "agent-kimi": "sparkles", "agent-qwen": "sparkles", "agent-mistral": "sparkles", "agent-xai": "sparkles" };
   // The panel's own words for a module when it has them; the module's
   // (in English, from the server) otherwise.
   const said = (key, fallback) => { const s = t(key); return s === key ? fallback : s; };
@@ -195,7 +194,7 @@ export function modulesScreen() {
       if (r && r.ok !== false) {
         m.enabled = true; paintState(); enableBtn.textContent = t("modules.save"); disableBtn.hidden = false;
         // A vendor's card shows its models once it is on: drawn again.
-        if (simple || VENDORS.has(m.key) || m.key === "storage" || m.key === "voice") load(body, render);
+        if (simple || VENDORS.has(m.key) || m.key === "storage") load(body, render);
       }
     });
     disableBtn.addEventListener("click", async () => {
@@ -220,8 +219,6 @@ export function modulesScreen() {
       m.key === "agent-opencode" ? openCodeProviders() : null,
       // The storage module is its destinations, added once it is on.
       m.key === "storage" && m.enabled ? storageDestinations() : null,
-      // The voice module is its speakers, added once it is on.
-      m.key === "voice" && m.enabled ? voiceSpeakers() : null,
       // A vendor with a subscription sign-in (OpenAI's Codex) offers it,
       // beside its models.
       LOGIN_VENDORS.has(m.key) || (!VENDORS.has(m.key) && agentBin && m.key !== "agent-opencode") ? signIn(m) : null,

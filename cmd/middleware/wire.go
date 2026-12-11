@@ -381,9 +381,6 @@ func buildWire(a *app.App) app.Hook {
 		wireSiteDoor(a, srv, set)
 	}
 	wirePublicPorts(a, srv)
-	if set != nil && set.Voice != nil {
-		wireVoice(a, srv, set.Voice)
-	}
 	srv.RegisterContainerize(api.ContainOptions{Chat: chatManager})
 	srv.RegisterRepair(api.RepairOptions{Chat: chatManager})
 	srv.RegisterDoctor(func() ([]installer.Check, bool) {
