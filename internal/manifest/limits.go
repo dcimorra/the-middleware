@@ -8,8 +8,9 @@ import (
 
 // Limits are a site's budget: what all its process-runtime pieces (its
 // instances, process workers and services, its tasks) may hold together,
-// since they share one cgroup (internal/cgroups). A docker piece keeps
-// docker.*: its container lives in the daemon's cgroup, not in the site's.
+// since they share one cgroup (internal/cgroups). A docker container lives
+// in the daemon's cgroup, not in the site's: it takes the block through
+// docker's flags instead (ForDocker), once the manifest has one.
 //
 // During a handover the old and new instance run at once in that group,
 // so Memory covers both: it is what the site may hold, whatever it holds
@@ -179,4 +180,52 @@ func (l Limits) Group() cgroups.SiteLimits {
 		g.MemoryHigh = 0
 	}
 	return g
+}
+
+// ForDocker is the docker section a container of the site starts with
+// once the site has a limits block: the block's memory, cpus, weight and
+// pids instead of docker.*. A container lives in the daemon's cgroup, not
+// in the site's, so the block cannot reach it through the group; it
+// reaches it through docker's own flags. Before this, a docker site kept
+// docker.* whatever its «Recursos» page said, and the page saved limits
+// that held nothing.
+//
+// Without a block (nil) docker.* stays in force, as it always was: a
+// site moves to the block only when someone writes one (the page writes
+// at least {} on save), so an update restarts nothing and changes no
+// container's limits by itself.
+//
+// Each container gets the whole budget: the daemon cannot put two
+// containers under one ceiling of the house's (its cgroup parent would
+// have to be a systemd slice, and the site's group is not one). The
+// house's sites.default_limits are not laid under it: they live in the
+// settings, not in the manifest, and a container's flags are part of its
+// revision, so a defaults change would restart every docker site.
+func (l *Limits) ForDocker(dk *Docker) *Docker {
+	if l == nil || dk == nil {
+		return dk
+	}
+	out := *dk
+	out.Memory = l.Memory
+	out.CPUs = l.CPUs
+	out.CPUWeight = DockerShares(l.CPUWeight)
+	// Zero is the runtime's default for a container (runtime.DefaultPids).
+	out.Pids = l.Pids
+	// memory_high has no docker flag that means it: --memory-reservation
+	// is memory.low on cgroup v2, a floor the kernel protects, the
+	// opposite of a point where it starts squeezing.
+	return &out
+}
+
+// DockerShares turns a cgroup weight (100 an equal share) into docker's
+// cpu-shares (1024 an equal share). Zero stays zero: no flag, docker's
+// default share.
+func DockerShares(weight int) int {
+	if weight <= 0 {
+		return 0
+	}
+	if s := weight * 1024 / 100; s >= 2 {
+		return s
+	}
+	return 2
 }

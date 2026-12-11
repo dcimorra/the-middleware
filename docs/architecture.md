@@ -222,8 +222,9 @@ not. `agents/` has a CPU weight of 10 and a ceiling sized from the machine
 `agents.memory_max` replace them). Each site's group has weight 100, 4096
 processes and the manifest's `limits` (see [manifest.md](manifest.md#limits-limits)).
 What stays out: commands run for a site (`runtime.Exec`: installs and
-migrations run uncapped), docker containers (the daemon's cgroup, with
-`docker.*`), and the house's own tasks. A site re-adopted from a version
+migrations run uncapped), docker containers (the daemon's cgroup: they take
+the site's `limits` through docker's flags, or `docker.*` while the
+manifest has no `limits`), and the house's own tasks. A site re-adopted from a version
 that started it in `house/` is moved, with everything it started, into its
 group. Without delegation everything runs in the unit's cgroup as before,
 said once at start (`cgroups.off`).

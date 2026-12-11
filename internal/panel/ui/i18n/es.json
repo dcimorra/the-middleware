@@ -2256,6 +2256,8 @@
   "res.markPeak": "Lo máximo que ha usado: {n}",
   "res.reset": "Deshacer",
   "res.saved": "Recursos guardados",
+  "res.dockerRules": "Este sitio corre en Docker y sus límites aún los decide el manifest ({list}): lo que dice docker.*, no esta página. Guarda aquí y desde entonces decide esta página, para cada contenedor del sitio; al guardar se arrancan de nuevo con un relevo, como en un despliegue.",
+  "res.dockerFollows": "Los contenedores del sitio toman estos límites, cada uno el total: docker.* del manifest ya no cuenta. Un cambio los arranca de nuevo con un relevo, como en un despliegue. El uso que se ve aquí no incluye los contenedores.",
   "cluster.replicas": "Copias",
   "cluster.replicasHint": "En cuántos otros nodos. Se eligen los menos cargados y se quedan donde están mientras sigan en la red.",
   "cluster.mode": "Reparto",

@@ -2256,6 +2256,8 @@
   "res.markPeak": "The most it has used: {n}",
   "res.reset": "Undo",
   "res.saved": "Resources saved",
+  "res.dockerRules": "This site runs in Docker and its manifest still decides its limits ({list}): what docker.* says, not this page. Save here and this page decides from then on, for every container of the site; saving starts them again with a handover, as a deploy does.",
+  "res.dockerFollows": "The site's containers take these limits, each one the whole of them: docker.* in the manifest no longer counts. A change starts them again with a handover, as a deploy does. The use shown here does not include the containers.",
   "cluster.replicas": "Copies",
   "cluster.replicasHint": "On how many other nodes. The least loaded are chosen and stay while they are in the network.",
   "cluster.mode": "Sharing",

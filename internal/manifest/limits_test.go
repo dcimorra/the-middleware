@@ -78,3 +78,83 @@ func TestANetworkBudgetIsHeldToItsRules(t *testing.T) {
 		t.Fatalf("defaults alone = %+v", got)
 	}
 }
+
+// A docker site's containers follow its limits block once it has one,
+// and keep docker.* (and the revision they had) while it has none: the
+// «Recursos» page held nothing on a docker site before.
+func TestADockerSiteTakesItsLimitsBlockOnceItHasOne(t *testing.T) {
+	dir := t.TempDir()
+	run := func() *Run {
+		return &Run{Command: []string{"serve"}, Runtime: "docker",
+			Docker: &Docker{Image: "app:1", Memory: "512m", CPUs: 1, CPUWeight: 512, Pids: 200}}
+	}
+	old, err := Resolve("shop.test", dir, &Manifest{Version: Version, Run: run()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := old.Docker; d.Memory != "512m" || d.CPUs != 1 || d.CPUWeight != 512 || d.Pids != 200 {
+		t.Fatalf("without a block docker.* changed: %+v", d)
+	}
+	// The revision of a site without a block is resolveRun's, the one it
+	// had before the block reached containers: an update restarts nothing.
+	plain, _ := resolveRun("shop.test", dir, "", run(), nil)
+	if plain.Revision != old.Revision {
+		t.Fatal("a site without a block got a new revision")
+	}
+
+	m := &Manifest{Version: Version, Run: run(), Limits: &Limits{Memory: "2g", MemoryHigh: "1g", CPUs: 3, CPUWeight: 200}}
+	got, err := Resolve("shop.test", dir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := got.Docker; d.Memory != "2g" || d.CPUs != 3 || d.CPUWeight != 2048 || d.Pids != 0 || d.Image != "app:1" {
+		t.Fatalf("with a block the container got %+v", d)
+	}
+	if got.Revision == old.Revision {
+		t.Fatal("new limits did not make a new generation")
+	}
+	if m.Run.Docker.Memory != "512m" {
+		t.Fatal("the manifest's own docker section was written over")
+	}
+
+	// {} is "no limits" said on the page: docker.* no longer counts.
+	empty, err := Resolve("shop.test", dir, &Manifest{Version: Version, Run: run(), Limits: &Limits{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := empty.Docker; d.Memory != "" || d.CPUs != 0 || d.CPUWeight != 0 || d.Pids != 0 {
+		t.Fatalf("an empty block left %+v", d)
+	}
+
+	// A process run is the cgroup's business, not docker's.
+	proc, err := Resolve("shop.test", dir, &Manifest{Version: Version, Run: &Run{Command: []string{"serve"}}, Limits: &Limits{Memory: "1g"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if proc.Docker != nil {
+		t.Fatalf("a process run got a docker section: %+v", proc.Docker)
+	}
+}
+
+func TestADockerServiceTakesTheSitesLimitsBlock(t *testing.T) {
+	m := &Manifest{Version: Version,
+		Services: map[string]*Service{"web": {Run: &Run{Command: []string{"serve"}, Runtime: "docker",
+			Docker: &Docker{Image: "web:1", Memory: "768m"}}}},
+		Limits: &Limits{Memory: "1g", CPUs: 2}}
+	addr := func(string, bool) (string, int, bool) { return "", 0, true }
+	spec, err := ServiceSpec("shop.test", t.TempDir(), "web", m, addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := spec.Docker; d.Memory != "1g" || d.CPUs != 2 {
+		t.Fatalf("service container got %+v", d)
+	}
+}
+
+func TestDockerSharesAreTheCgroupWeightOnDockersScale(t *testing.T) {
+	for w, want := range map[int]int{0: 0, 1: 10, 100: 1024, 50: 512, 10000: 102400} {
+		if got := DockerShares(w); got != want {
+			t.Errorf("DockerShares(%d) = %d, want %d", w, got, want)
+		}
+	}
+}

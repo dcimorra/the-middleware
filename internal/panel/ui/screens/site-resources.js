@@ -7,6 +7,11 @@
 // delegate cannot raise what its site takes from the machine), applied
 // live by the house.
 //
+// A docker site's containers live in the daemon's cgroup, not in the
+// site's: they take the block through docker's own flags, and only once
+// the manifest has one. Until this card is saved there, docker.* holds
+// them, and the card says so with those numbers on the bars.
+//
 // The bars move in steps rather than bytes: "1.5 GB" is a decision, and
 // 1 563 914 240 is a slip of the thumb.
 
@@ -61,6 +66,20 @@ export function resourcesCard(domain) {
   let memIdx = 0, cpuIdx = 0, wIdx = 2;
   let memSteps = [], cpuSteps = [];
 
+  // docker.* of the only container, as a block on the cgroup's scale,
+  // for the bars while it is still what holds the site; several
+  // containers each have their own and the bars start empty.
+  function fromDocker() {
+    const pieces = (data && data.docker) || [];
+    if (pieces.length !== 1) return null;
+    const d = pieces[0];
+    const out = {};
+    if (d.memory) out.memory = d.memory;
+    if (d.cpus) out.cpus = d.cpus;
+    if (d.cpu_weight) out.cpu_weight = Math.round(d.cpu_weight * 100 / 1024);
+    return out;
+  }
+
   function fromLimits(l) {
     l = l || {};
     const mem = parseSize(l.memory);
@@ -81,7 +100,9 @@ export function resourcesCard(domain) {
     }
     if (cpuIdx < cpuSteps.length) out.cpus = cpuSteps[cpuIdx];
     if (WEIGHTS[wIdx] !== 100) out.cpu_weight = WEIGHTS[wIdx];
-    return Object.keys(out).length ? out : null;
+    // {} rather than no block: "no limits" said here is a decision, and
+    // on a docker site it is the one that takes over from docker.*.
+    return out;
   }
 
   // where is the position on a bar of a value between its steps (log
@@ -141,7 +162,10 @@ export function resourcesCard(domain) {
   }
   function paintFoot() {
     paintMemNote();
-    save.disabled = !dirty;
+    // While docker.* holds the site, saving as it is is how the page
+    // takes over: the bars already show those numbers.
+    const takeOver = !!(data && (data.docker || []).length && !data.limits);
+    save.disabled = !dirty && !takeOver;
     reset.disabled = !dirty;
   }
 
@@ -149,13 +173,17 @@ export function resourcesCard(domain) {
     const m = data.machine || {};
     memSteps = MEMORY_STEPS.filter((s) => s < (m.memory || 0));
     cpuSteps = CPU_STEPS.filter((c) => c < (m.cpus || 1));
-    if (!dirty) fromLimits(data.limits);
+    const pieces = data.docker || [];
+    const dockerRules = pieces.length > 0 && !data.limits;
+    if (!dirty) fromLimits(dockerRules ? fromDocker() : data.limits);
     const weightWord = (i) => t("res.weight." + i);
     const use = data.use || null;
     clear(el).append(...[
       h("h2", null, t("res.title")),
       h("p", { class: "small muted" }, t("res.hint")),
-      data.applied ? null : notice("warn", t("res.notApplied")),
+      data.applied || pieces.length ? null : notice("warn", t("res.notApplied")),
+      dockerRules ? notice("warn", t("res.dockerRules", { list: dockerList(pieces) })) : null,
+      pieces.length && !dockerRules ? notice("info", t("res.dockerFollows")) : null,
       bar({
         label: t("res.memory"), steps: memSteps.length, index: memIdx,
         unlimited: [fmtBytes(memSteps[0] || 0), t("res.noLimit")],
@@ -182,6 +210,18 @@ export function resourcesCard(domain) {
       foot].filter(Boolean));
     paintCpuNote();
     paintFoot();
+  }
+
+  // dockerList is each container's docker.* in a line: "web: 1 GB, 2
+  // cores · db: no limit".
+  function dockerList(pieces) {
+    return pieces.map((d) => {
+      const parts = [];
+      if (d.memory) parts.push(fmtBytes(parseSize(d.memory)));
+      if (d.cpus) parts.push(t("res.cores", { n: d.cpus }));
+      const what = parts.length ? parts.join(", ") : t("res.noLimit");
+      return d.service ? `${d.service}: ${what}` : what;
+    }).join(" · ");
   }
 
   async function load() {

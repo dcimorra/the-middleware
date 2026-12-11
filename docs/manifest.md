@@ -357,8 +357,25 @@ killed inside that leaf, fails its health check, and the old one keeps
 serving untouched. The leaf's ceiling is lifted at the switch, and empty
 leaves are swept.
 
-The block applies to process-runtime pieces: a docker piece lives in the
-daemon's cgroup and keeps `docker.*`. The site's page has a «Recursos» tab
+**Docker containers** live in the daemon's cgroup, not in the site's, so
+the block reaches them through docker's own flags: once the manifest has a
+`limits` block, the container of the site's run and of each docker service
+starts with its `memory`, `cpus`, `cpu_weight` (turned into docker's
+cpu-shares, 100 → 1024) and `pids` (1024 when unset, a container's
+default), and `docker.memory`, `docker.cpus`, `docker.cpu_weight` and
+`docker.pids` no longer count. Each container gets the whole budget: the
+daemon cannot put several containers under one ceiling of the house's.
+`memory_high` has no docker flag that means it and is not passed, and the
+house's `sites.default_limits` are not laid under it (a container's flags
+are part of its revision, and a settings change would restart every docker
+site). The flags are part of the revision, so a change is a new generation
+handed over like a deploy, not a live change. A site with **no** `limits`
+keeps `docker.*`, as it always did: nothing changes for it until someone
+writes the block (the «Recursos» page writes at least `{}` when saved).
+Docker workers keep `docker.*` always: a worker is not handed over, and a
+save would restart the site's database under it.
+
+The site's page has a «Recursos» tab
 that sets `memory`, `cpus` and `cpu_weight` with a bar each, the machine as
 its scale and what the site uses now marked on it, and keeps the rest of the
 block; only the owner changes it. Changes take effect live, on the next
