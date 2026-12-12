@@ -278,7 +278,7 @@ func (s *Server) RegisterSiteDoor(o SiteDoorOptions) {
 		o.stream(w, r, name)
 		return Handled, nil
 	})
-	route("POST", p+"/claude/chats/{id}/files", "Attach a file to the next message: multipart (field \"file\") or the raw body with ?name=; 25 MB at most", func(w http.ResponseWriter, r *http.Request, c doorCaller) (any, error) {
+	route("POST", p+"/claude/chats/{id}/files", "Attach a file to the next message: multipart (field \"file\") or the raw body with ?name=; 1 GB at most", func(w http.ResponseWriter, r *http.Request, c doorCaller) (any, error) {
 		name, err := o.siteChat(r, c)
 		if err != nil {
 			return nil, err

@@ -20,6 +20,10 @@ import { editChatSites } from "../components/chat-sites.js";
 import { toast, toastError } from "../components/toast.js";
 import { render as renderMd } from "../lib/markdown.js";
 import { usageLine } from "../components/usage.js";
+
+// MAX_UPLOAD and UPLOAD_PIECE are chat.MaxUpload and chat.UploadPiece.
+const MAX_UPLOAD = 1 << 30;
+const UPLOAD_PIECE = 32 << 20;
 import { delegate } from "../lib/access.js";
 
 // chatTab is a site's chat. For the house's own conversation, domain is
@@ -1235,9 +1239,11 @@ export function chatTab(domain) {
     try {
       await ensure();
       for (const f of files) {
-        const chip = h("span", { class: "badge chat-uploading" }, f.name, " ", h("span", { class: "typing" }));
+        if (f.size > MAX_UPLOAD) { toast(t("chat.attachTooBig", { name: f.name }), "bad"); continue; }
+        const pct = h("span", { class: "muted" });
+        const chip = h("span", { class: "badge chat-uploading" }, f.name, " ", pct, h("span", { class: "typing" }));
         chips.append(chip);
-        try { await api.postRaw(`${cur.path}/files?name=${enc(f.name)}`, f, f.type || "application/octet-stream"); }
+        try { await sendInPieces(f, pct); }
         catch (e) { toastError(e); }
         chip.remove();
       }
@@ -1245,6 +1251,16 @@ export function chatTab(domain) {
       uploading--;
       holdSend();
       showUploads();
+    }
+  }
+  // sendInPieces sends f in pieces of UPLOAD_PIECE, each with the offset
+  // it starts at: a tunnel (Cloudflare's) refuses a request over 100 MB,
+  // and one request of the whole file was how a 47 MB one was lost.
+  async function sendInPieces(f, pct) {
+    const type = f.type || "application/octet-stream";
+    for (let off = 0; off === 0 || off < f.size; off += UPLOAD_PIECE) {
+      if (f.size > UPLOAD_PIECE) pct.textContent = `${Math.floor((off / f.size) * 100)}% `;
+      await api.postRaw(`${cur.path}/files?name=${enc(f.name)}&offset=${off}`, f.slice(off, off + UPLOAD_PIECE), type);
     }
   }
   fileInput.addEventListener("change", () => { upload([...fileInput.files]); fileInput.value = ""; });
