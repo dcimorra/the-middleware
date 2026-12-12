@@ -27,8 +27,16 @@ import (
 // day's sweep RemoveAll what was there, and a link at pending/<name> had
 // an upload write through it.
 
-// MaxUpload is one attachment's size limit.
-const MaxUpload = 25 << 20
+// MaxUpload is one attachment's size limit. It was 25 MB and a 47 MB file
+// was refused with a 400; what bounds it now is the node's disk, so the
+// limit only stops a mistake (a disk image dropped by accident). A body
+// that large never goes in one request: the panel sends pieces of
+// UploadPiece with ?offset= (AddUploadAt), because Cloudflare's tunnel
+// refuses any request over 100 MB.
+const MaxUpload = 1 << 30
+
+// UploadPiece is the size of each piece the panel sends.
+const UploadPiece = 32 << 20
 
 // ErrBadName says an attachment's name is not a plain file name.
 var ErrBadName = errors.New("not a plain file name")
@@ -72,6 +80,20 @@ func (m *Manager) openHome(name string, create bool) (*os.Root, error) {
 
 // AddUpload stores r as an attachment of the next message of name.
 func (m *Manager) AddUpload(name, file string, r io.Reader) (Upload, error) {
+	return m.AddUploadAt(name, file, 0, r)
+}
+
+// ErrBadOffset says a piece does not go where the attachment ends.
+var ErrBadOffset = errors.New("the piece does not start where the file ends")
+
+// AddUploadAt stores r at offset of an attachment of the next message of
+// name: 0 starts the file anew, anything else appends to the one there,
+// which must be exactly that long. A piece sent twice (a retry after a
+// lost answer) is refused rather than written twice into the file.
+func (m *Manager) AddUploadAt(name, file string, offset int64, r io.Reader) (Upload, error) {
+	if offset < 0 || offset > MaxUpload {
+		return Upload{}, ErrBadOffset
+	}
 	if _, err := m.workdir(name); err != nil {
 		return Upload{}, err
 	}
@@ -89,6 +111,9 @@ func (m *Manager) AddUpload(name, file string, r io.Reader) (Upload, error) {
 		return Upload{}, err
 	}
 	p := path.Join(dir, file)
+	if offset > 0 {
+		return appendUpload(root, p, file, offset, r)
+	}
 	// Whatever is there goes first, a link included, and the file is made
 	// new: written over, a link would have been written through.
 	_ = root.Remove(p)
@@ -106,6 +131,39 @@ func (m *Manager) AddUpload(name, file string, r io.Reader) (Upload, error) {
 		return Upload{}, err
 	}
 	return Upload{Name: file, Bytes: n}, nil
+}
+
+// appendUpload adds r to the pending attachment at p, offset bytes long.
+// Only a plain file is written to: a link planted there is refused, as
+// AddUploadAt would have removed it.
+func appendUpload(root *os.Root, p, file string, offset int64, r io.Reader) (Upload, error) {
+	fi, err := root.Lstat(p)
+	if err != nil || !fi.Mode().IsRegular() {
+		return Upload{}, ErrBadOffset
+	}
+	if fi.Size() != offset {
+		return Upload{}, fmt.Errorf("%w (it has %d bytes, the piece starts at %d)", ErrBadOffset, fi.Size(), offset)
+	}
+	f, err := root.OpenFile(p, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		return Upload{}, err
+	}
+	n, err := io.Copy(f, io.LimitReader(r, MaxUpload-offset+1))
+	if err == nil && offset+n > MaxUpload {
+		err = fmt.Errorf("an attachment is at most %d MB", MaxUpload>>20)
+	}
+	if err != nil {
+		// The whole file goes: half a file attached would be read as if
+		// it were all of it.
+		f.Close()
+		root.Remove(p)
+		return Upload{}, err
+	}
+	if err := f.Close(); err != nil {
+		root.Remove(p)
+		return Upload{}, err
+	}
+	return Upload{Name: file, Bytes: offset + n}, nil
 }
 
 // readDir lists dir inside root, links not followed.

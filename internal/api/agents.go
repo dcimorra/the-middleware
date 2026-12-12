@@ -498,12 +498,18 @@ func (s *Server) registerChat(m *chat.Manager, p string, name func(*http.Request
 		}
 		return m.Uploads(domain), nil
 	})
-	s.Handle("POST", p+"/files", "Attach a file to the next message (raw body, ?name=file.ext, 25 MB at most)", func(w http.ResponseWriter, r *http.Request) (any, error) {
+	s.Handle("POST", p+"/files", "Attach a file to the next message (raw body, ?name=file.ext, 1 GB at most); a large one goes in pieces, each with ?offset= the bytes already sent (0 starts it anew), since a tunnel refuses a request over 100 MB", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		domain, err := name(r)
 		if err != nil {
 			return nil, err
 		}
-		up, err := m.AddUpload(domain, r.URL.Query().Get("name"), http.MaxBytesReader(w, r.Body, chat.MaxUpload+1))
+		var offset int64
+		if v := r.URL.Query().Get("offset"); v != "" {
+			if offset, err = strconv.ParseInt(v, 10, 64); err != nil {
+				return nil, Errorf(http.StatusBadRequest, "offset: %v", err)
+			}
+		}
+		up, err := m.AddUploadAt(domain, r.URL.Query().Get("name"), offset, http.MaxBytesReader(w, r.Body, chat.MaxUpload+1))
 		if err != nil {
 			return nil, Errorf(http.StatusBadRequest, "%v", err)
 		}

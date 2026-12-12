@@ -805,7 +805,7 @@ through the manifest; these routes are what the panel reads beside them.
 | GET | `/sites/{domain}/chat/processes` | → `[{pid, command, started}]` what the conversation has running now |
 | POST | `/sites/{domain}/chat/processes/{pid}/kill` | → `{ok}`; 404 for a pid that is not this conversation's |
 | GET | `/sites/{domain}/chat/files` | → `[{name, bytes}]` attachments that go with the next message |
-| POST | `/sites/{domain}/chat/files` | `?name=file.ext`, raw body (25 MB) → `{name, bytes}` |
+| POST | `/sites/{domain}/chat/files` | `?name=file.ext`, raw body (1 GB) → `{name, bytes}`; a large file goes in pieces, each with `&offset=` the bytes already sent (0 starts it anew, anything else must be where the file ends) |
 | DELETE | `/sites/{domain}/chat/files/{file}` | → `{ok}` |
 | GET | `/sites/{domain}/chats` | the site's other conversations, the last used first → `[{name, id, origin: panel|site, title, tools, created, updated, turns, hidden, running, sites?, domain?}]`; `?all=1` includes those `claude_api.hide_chats` hides, `?main=1` the first conversation too (empty `id`). A conversation is titled by its first message; a panel one without messages is not listed. `sites` are the other sites a conversation of several works on; one kept in another site that works on this one too is listed with that site as `domain`, and is read and written there |
 | POST | `/sites/{domain}/chats` | `{title?, sites?}` → `{name, id}` (201); another conversation of the panel's. `sites` are other sites of this node it works on beside this one (at most 20 in all; 400 for one that is not a site here): their folders are open in its jail to read and write, their logs to read, every `middleware` command of its turns takes their names, and `git push` reaches their repositories. A delegate may name only sites whose agents are theirs, and talks in it only while every one still is |
@@ -1220,7 +1220,7 @@ site written for V1 moves without a line changed.
 | GET | `/site/claude/chats/{id}` | → `{chat, state, text, messages: [{seq, at, role: user\|assistant\|tool\|result, text, tool: {id, name, input, result, error, done, run, background}, agent, cost_usd, error}], more}`; `?limit=150` (the last ones) |
 | POST | `/site/claude/chats/{id}/messages` | `{prompt, model?, format?, schema?, wait?, files?}` → as ask (409 `{error, chat}` while a turn runs) |
 | GET | `/site/claude/chats/{id}/stream` | server-sent events: `event: delta` `{turn_id, text}` with the answer as it is written, `event: message` with each message as it happens (it replaces the deltas since the previous one), `event: session` with the conversation after each turn |
-| POST | `/site/claude/chats/{id}/files` | a file for the next message: multipart (field `file`) or the raw body with `?name=`; 25 MB → `{ok, file: {name, size, kind, at}}` |
+| POST | `/site/claude/chats/{id}/files` | a file for the next message: multipart (field `file`) or the raw body with `?name=`; 1 GB → `{ok, file: {name, size, kind, at}}` |
 | DELETE | `/site/claude/chats/{id}/files/{name}` | drop it before it is sent → `{ok}` |
 | POST | `/site/claude/chats/{id}/stop` | stop the turn → `{ok}` |
 | POST | `/site/claude/chats/{id}/reap` | stop it and kill what it left running → `{ok, killed}` |

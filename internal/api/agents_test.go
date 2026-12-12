@@ -1,11 +1,14 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -259,5 +262,61 @@ func TestTheRecentConversationsAndTheWholePurgeAreTheOperators(t *testing.T) {
 	getJSON(t, f, "/api/v1/agents/recent", &recent)
 	if len(recent) != 0 {
 		t.Fatalf("after the purge: %+v", recent)
+	}
+}
+
+// A 47 MB file was refused with a 400 when the limit was 25 MB. It goes
+// now, in one request or in pieces with ?offset= (what the panel sends,
+// since a tunnel refuses a request over 100 MB), and a piece that does
+// not start where the file ends is refused without spoiling it.
+func TestALargeAttachmentGoesInOneRequestOrInPieces(t *testing.T) {
+	f := newFixture(t).withToken()
+	reg := agent.NewRegistry()
+	reg.Register(fakeProvider{key: "claude"})
+	os.MkdirAll(filepath.Join(f.root, "sites", "x.test"), 0o755)
+	m := chat.New(chat.Options{Root: f.root, Bus: f.bus, Registry: reg})
+	f.srv.RegisterAgents(AgentsOptions{Registry: reg, Chat: m})
+	post := func(query string, body []byte) (int, string) {
+		t.Helper()
+		req, _ := http.NewRequest("POST", f.http.URL+"/api/v1/sites/x.test/chat/files?"+query, bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+f.token)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(b)
+	}
+	big := make([]byte, 47<<20)
+	for i := range big {
+		big[i] = byte(i * 7)
+	}
+	pending := filepath.Join(f.root, "data", "homes", "x.test", "uploads", "main", "pending")
+
+	if code, body := post("name=whole.bin", big); code != 200 || !strings.Contains(body, `"bytes": 49283072`) {
+		t.Fatalf("one request: %d %s", code, body)
+	}
+	for off := 0; off < len(big); off += chat.UploadPiece {
+		end := min(off+chat.UploadPiece, len(big))
+		if code, body := post("name=pieces.bin&offset="+strconv.Itoa(off), big[off:end]); code != 200 {
+			t.Fatalf("piece at %d: %d %s", off, code, body)
+		}
+	}
+	for _, name := range []string{"whole.bin", "pieces.bin"} {
+		got, err := os.ReadFile(filepath.Join(pending, name))
+		if err != nil || !bytes.Equal(got, big) {
+			t.Fatalf("%s is not the file sent: %d bytes, %v", name, len(got), err)
+		}
+	}
+	// The same piece again, as a retry after a lost answer would send it.
+	if code, _ := post("name=pieces.bin&offset="+strconv.Itoa(chat.UploadPiece), big[chat.UploadPiece:]); code != 400 {
+		t.Fatalf("a piece that does not start at the end: %d", code)
+	}
+	if got, _ := os.ReadFile(filepath.Join(pending, "pieces.bin")); !bytes.Equal(got, big) {
+		t.Fatal("a refused piece changed the file")
+	}
+	if code, _ := post("name=nothing.bin&offset=10", []byte("x")); code != 400 {
+		t.Fatalf("a piece of a file never started: %d", code)
 	}
 }
