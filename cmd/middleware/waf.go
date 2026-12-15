@@ -153,6 +153,14 @@ func buildSecurity(a *app.App) app.Hook {
 		LookupRequest: func(r *http.Request) (security.Site, bool) {
 			return securitySite(a.Engine.LookupPath(proxy.Host(r), r.URL.Path))
 		},
+		// Header rules count in the same book as who calls, by day, so
+		// a rule in report mode says in `seen` what it would have done
+		// without a write per request.
+		Tally: func(domain, rule, outcome string) {
+			if theSeen != nil {
+				theSeen.Rule(domain, rule, outcome)
+			}
+		},
 	})
 	theSecurity = d
 	return hook{wrap: d.Wrap}

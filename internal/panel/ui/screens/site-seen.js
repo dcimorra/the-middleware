@@ -24,6 +24,18 @@ export function seenCard(domain) {
     clear(el).append(
       h("div", { class: "log-bar" }, h("h2", { class: "grow" }, t("seen.title")), forget),
       h("p", { class: "small muted" }, t("seen.hint", { n: tb.total || 0, since: tb.since ? new Date(tb.since).toLocaleString() : "—" })));
+    // The header rules' days come first: in report mode they are the
+    // reason to open this card.
+    for (const r of tb.rules || []) {
+      el.append(h("div", null, h("h3", null, t("seen.rule", { name: r.rule })),
+        table([{ label: t("seen.day") }, { label: t("seen.pass"), class: "num" }, { label: t("seen.fail"), class: "num" }, { label: t("seen.except"), class: "num" }],
+          r.days.slice(0, 14).map((d) => h("tr", null,
+            cell(d.day, t("seen.day"), "primary mono"),
+            cell(String(d.pass), t("seen.pass"), "num mono"),
+            cell(String(d.fail), t("seen.fail"), "num mono"),
+            cell(String(d.except), t("seen.except"), "num mono"))), { responsive: true }).el,
+        h("p", { class: "small muted" }, t("seen.ruleHint"))));
+    }
     if (!tb.total) { el.append(empty(t("seen.none"), "")); return; }
     const section = (key, rows, extraLabel) => {
       if (!rows || !rows.length) return null;

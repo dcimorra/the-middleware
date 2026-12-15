@@ -194,6 +194,9 @@ export function securitySections(domain) {
       h("h3", null, t("security.paths.title")),
       field(t("security.paths.own"), paths, t("security.paths.hint")),
       h("details", null, h("summary", { class: "small" }, t("security.paths.builtin")), h("p", { class: "small mono" }, catalog.builtin_paths.join("  "))),
+      h("h3", null, t("security.headers.title")),
+      h("p", { class: "hint" }, t("security.headers.hint")),
+      headerRules(sec.headers),
       field(t("security.message"), message, t("security.messageHint")),
       err,
       h("div", { class: "form-actions" }, save),
@@ -220,6 +223,9 @@ export function securitySections(domain) {
       const ps = parseLines(paths.value);
       if (ps.length) out.paths = ps;
       if (message.value.trim()) out.message = message.value.trim();
+      // Written in site.json, not in this form: kept as they are, or
+      // saving a country would throw the header rules away.
+      if ((sec.headers || []).length) out.headers = sec.headers;
       save.classList.add("busy");
       try {
         const updated = await api.patch(`/sites/${enc(domain)}/manifest`, { security: Object.keys(out).length ? out : null });
@@ -234,6 +240,28 @@ export function securitySections(domain) {
     return form;
   }
 
+  // The header rules, as the manifest has them: what each asks for, where,
+  // and what it does, with report mode said loudly enough to be noticed.
+  function headerRules(list) {
+    if (!(list || []).length) return h("p", { class: "small muted" }, t("security.headers.none"));
+    return h("div", { class: "sec-headers" }, ...list.map((r) => {
+      const report = (r.mode || "").toLowerCase() === "report";
+      const redirect = (r.action || "").toLowerCase() === "redirect";
+      const req = Object.entries(r.require || {}).map(([k, v]) => `${k}: ${(v || []).join(" | ")}`).join(" · ");
+      return h("div", { class: "sec-header-rule" },
+        h("div", { class: "log-bar" },
+          h("strong", { class: "grow mono" }, r.name),
+          h("span", { class: "badge " + (report ? "info" : "warn") }, t(report ? "security.headers.report" : "security.headers.enforce"))),
+        h("p", { class: "small" }, h("span", { class: "muted" }, t("security.headers.require") + " "), h("code", null, req)),
+        h("p", { class: "small" }, h("span", { class: "muted" }, t("security.headers.where") + " "),
+          (r.hosts || []).length ? r.hosts.join(", ") : t("security.headers.allHosts"),
+          (r.methods || []).length ? " · " + t("security.headers.methods", { m: r.methods.join(", ") }) : ""),
+        h("p", { class: "small" }, h("span", { class: "muted" }, t("security.headers.else") + " "),
+          redirect ? h("span", null, t("security.headers.redirect") + " ", h("code", null, r.to || "")) : t("security.headers.deny")),
+        (r.except || []).length ? h("p", { class: "small" }, h("span", { class: "muted" }, t("security.headers.except") + " "), r.except.join(", ")) : null);
+    }));
+  }
+
   // ---- what was refused ----
   function blocksCard() {
     const reload = h("button", { type: "button", class: "btn sm" }, t("common.reload"));
@@ -245,7 +273,10 @@ export function securitySections(domain) {
     const rows = blocks.map((b) => h("tr", null,
       cell(h("span", { title: fmtTime(b.at) }, fmtAgo(b.at, t)), t("security.blocks.at")),
       cell(h("code", null, b.ip), t("security.blocks.ip")),
-      cell(t("security.reason." + b.reason) + " · " + b.what, t("security.blocks.why")),
+      cell(b.rule
+        ? h("span", null, b.rule + " · " + t("security.headers.act." + (b.action || "deny")) + " · " + b.what + " ",
+          b.report ? h("span", { class: "badge info" }, t("security.headers.report")) : null)
+        : t("security.reason." + b.reason) + " · " + b.what, t("security.blocks.why")),
       cell(h("code", null, b.path), t("security.blocks.path"), "mono"),
       cell(h("span", { class: "small dim" }, (b.country ? b.country + " · " : "") + (b.agent || "")), t("security.blocks.agent")),
     ));

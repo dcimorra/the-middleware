@@ -3,6 +3,7 @@ package security
 import (
 	"net"
 	"net/http"
+	"sort"
 	"sync"
 	"time"
 
@@ -41,6 +42,10 @@ type Options struct {
 	ClientIP func(r *http.Request) net.IP
 	Country  func(r *http.Request, ip net.IP) string
 	Now      func() time.Time
+	// Tally, when set, is told what each header rule said of each request
+	// it looked at (HeaderPass, HeaderFail, HeaderExcept). It is called on
+	// the path of every request to those names: it must count in memory.
+	Tally func(domain, rule, outcome string)
 }
 
 // Door is the hook. It sits after the WAF and before access: comparing
@@ -69,6 +74,11 @@ type Block struct {
 	Path    string    `json:"path"`
 	Agent   string    `json:"agent,omitempty"`
 	Country string    `json:"country,omitempty"`
+	// Rule, Action and Report are a header rule's: its name, what it did
+	// or would have done (deny, redirect), and whether it only reported.
+	Rule   string `json:"rule,omitempty"`
+	Action string `json:"action,omitempty"`
+	Report bool   `json:"report,omitempty"`
 }
 
 // keep is how many refusals are kept per site.
@@ -147,7 +157,7 @@ func (d *Door) refused(w http.ResponseWriter, r *http.Request, site Site, f *Fil
 		return true
 	}
 	if !f.Active() {
-		return false
+		return d.headers(w, r, site, f)
 	}
 	var ip net.IP
 	if d.opts.ClientIP != nil {
@@ -159,7 +169,7 @@ func (d *Door) refused(w http.ResponseWriter, r *http.Request, site Site, f *Fil
 	}
 	v := f.Decide(country, r.Header.Get("User-Agent"), d.opts.Now())
 	if v.Pass {
-		return false
+		return d.headers(w, r, site, f)
 	}
 	d.record(site.Domain, r, v, country)
 	n := pages.ForSite("refused-"+v.Reason, site.Title, site.Domain, site.Theme)
@@ -176,8 +186,57 @@ func (d *Door) refused(w http.ResponseWriter, r *http.Request, site Site, f *Fil
 	return true
 }
 
-func (d *Door) record(domain string, r *http.Request, v Verdict, country string) {
+// headers runs the header rules after the lists: a request the lists
+// turn away is not worth asking for a header, and the reason the panel
+// shows is the more specific one.
+func (d *Door) headers(w http.ResponseWriter, r *http.Request, site Site, f *Filter) bool {
+	if !f.HeaderRules() {
+		return false
+	}
+	for _, v := range f.DecideHeaders(r, d.opts.Host(r)) {
+		if d.opts.Tally != nil {
+			d.opts.Tally(site.Domain, v.Rule, v.Outcome)
+		}
+		if v.Outcome != HeaderFail {
+			continue
+		}
+		country := ""
+		if d.opts.Country != nil {
+			var ip net.IP
+			if d.opts.ClientIP != nil {
+				ip = d.opts.ClientIP(r)
+			}
+			country = d.opts.Country(r, ip)
+		}
+		d.record(site.Domain, r, Verdict{Reason: ByHeader, What: v.What}, country, func(b *Block) {
+			b.Rule, b.Action, b.Report = v.Rule, v.Act, v.Report
+		})
+		if v.Report {
+			continue
+		}
+		// The answer depends on a header, so no cache on the way may
+		// keep it for whoever comes next with the header right.
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Add("Vary", v.Vary)
+		if v.Act == ActionRedirect {
+			http.Redirect(w, r, v.To, http.StatusFound)
+			return true
+		}
+		n := pages.ForSite("refused-"+ByHeader, site.Title, site.Domain, site.Theme)
+		if f.message != "" {
+			n.Line = f.message
+		}
+		pages.Render(w, r, n)
+		return true
+	}
+	return false
+}
+
+func (d *Door) record(domain string, r *http.Request, v Verdict, country string, more ...func(*Block)) {
 	b := Block{At: d.opts.Now().UTC(), Reason: v.Reason, What: v.What, Path: r.URL.Path, Agent: r.Header.Get("User-Agent"), Country: country}
+	for _, m := range more {
+		m(&b)
+	}
 	if d.opts.ClientIP != nil {
 		if ip := d.opts.ClientIP(r); ip != nil {
 			b.IP = ip.String()
@@ -192,23 +251,38 @@ func (d *Door) record(domain string, r *http.Request, v Verdict, country string)
 	if len(b.Path) > 300 {
 		b.Path = b.Path[:300]
 	}
+	key := domain
+	if b.Report {
+		// Kept apart: a rule in report mode notes tens of thousands of
+		// requests an hour, and in one list they would push out every
+		// refusal that really happened.
+		key += reportKey
+	}
 	d.mu.Lock()
-	list := append(d.recent[domain], b)
+	list := append(d.recent[key], b)
 	if len(list) > keep {
 		list = append([]Block(nil), list[len(list)-keep:]...)
 	}
-	d.recent[domain] = list
+	d.recent[key] = list
 	d.mu.Unlock()
 }
 
-// Recent is the last refusals for a domain, newest first.
+// reportKey is appended to a domain for its report-mode list; a space is
+// in no domain.
+const reportKey = " report"
+
+// Recent is the last refusals for a domain, newest first: the last 50
+// that happened and the last 50 a header rule in report mode would have
+// made.
 func (d *Door) Recent(domain string) []Block {
 	d.mu.Lock()
-	defer d.mu.Unlock()
-	list := d.recent[domain]
-	out := make([]Block, len(list))
-	for i, b := range list {
-		out[len(list)-1-i] = b
+	list := append(append([]Block(nil), d.recent[domain]...), d.recent[domain+reportKey]...)
+	d.mu.Unlock()
+	// Reversed first, so two refusals in the same instant stay newest
+	// first too.
+	for i, j := 0, len(list)-1; i < j; i, j = i+1, j-1 {
+		list[i], list[j] = list[j], list[i]
 	}
-	return out
+	sort.SliceStable(list, func(i, j int) bool { return list[i].At.After(list[j].At) })
+	return list
 }

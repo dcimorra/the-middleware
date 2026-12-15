@@ -2522,6 +2522,10 @@ details.site-env[open] > summary { margin-bottom: 10px; }
 .sec-families { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin-bottom: 12px; }
 .sec-family { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
 .sec-family .hint { margin: 4px 0 0 23px; }
+.sec-headers { display: grid; gap: 8px; margin-bottom: 12px; }
+.sec-header-rule { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.sec-header-rule p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.sec-header-rule .log-bar { padding: 0; }
 .zone-head .row { display: flex; align-items: center; }
 .site-cache-add { margin: 4px 0 18px; }
 /* The four limits two by two on a phone, not four full-width lines. */

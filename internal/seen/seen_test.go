@@ -5,6 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/dcimorra/the-middleware/internal/security"
 )
 
 func TestASitesCallersAreTalliedByKindAndSurviveARestart(t *testing.T) {
@@ -67,5 +70,44 @@ func TestAReleasedTallyIsWrittenAndNotBroughtBack(t *testing.T) {
 	}
 	if tb := b.Table("new.example"); tb.Total != 1 {
 		t.Fatalf("the new name does not have what was counted: %+v", tb)
+	}
+}
+
+// A header rule's days are counted in memory, written by Flush and never
+// on the request, survive a restart and a Forget, and only the last
+// ruleDaysKept days stay.
+func TestAHeaderRulesDaysAreCountedWithoutAWritePerRequest(t *testing.T) {
+	dir := t.TempDir()
+	b := New(dir)
+	day := time.Date(2026, 12, 1, 12, 0, 0, 0, time.Local)
+	b.now = func() time.Time { return day }
+	for i := 0; i < 1000; i++ {
+		b.Rule("go.example", "human-click", security.HeaderFail)
+	}
+	b.Rule("go.example", "human-click", security.HeaderPass)
+	b.Rule("go.example", "human-click", security.HeaderExcept)
+	if _, err := os.Stat(filepath.Join(dir, "go.example.json")); !os.IsNotExist(err) {
+		t.Fatal("counting a request wrote the file")
+	}
+	tb := b.Table("go.example")
+	if len(tb.Rules) != 1 || len(tb.Rules[0].Days) != 1 {
+		t.Fatalf("rules %+v", tb.Rules)
+	}
+	if d := tb.Rules[0].Days[0]; d.Day != "2026-12-01" || d.Fail != 1000 || d.Pass != 1 || d.Except != 1 {
+		t.Fatalf("day %+v", d)
+	}
+	b.Flush()
+	b.Forget("go.example")
+	again := New(dir).Table("go.example")
+	if len(again.Rules) != 1 || again.Rules[0].Days[0].Fail != 1000 {
+		t.Fatalf("after a forget and a restart %+v", again.Rules)
+	}
+	for i := 1; i <= ruleDaysKept+5; i++ {
+		day = day.AddDate(0, 0, 1)
+		b.Rule("go.example", "human-click", security.HeaderPass)
+	}
+	days := b.Table("go.example").Rules[0].Days
+	if len(days) != ruleDaysKept || days[0].Day != day.Format("2006-01-02") {
+		t.Fatalf("%d days, newest %s", len(days), days[0].Day)
 	}
 }

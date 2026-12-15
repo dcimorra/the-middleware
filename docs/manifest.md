@@ -72,6 +72,10 @@ never shell strings. Paths are relative to the site folder.
     "browsers": { "allow": [] },
     "agents": { "deny": ["scrapy"] },
     "paths": ["/wp-login.php", "/xmlrpc.php"],
+    "headers": [{ "name": "human-click", "hosts": ["go.example.com"], "methods": ["GET"],
+                  "require": { "Sec-Fetch-Site": ["same-site", "cross-site"] },
+                  "except": ["ChatGPT-User"], "action": "redirect",
+                  "to": "https://example.com/item/{path}?ref={query.ref}", "mode": "report" }],
     "message": ""
   },
 
@@ -579,6 +583,26 @@ next.
   cannot be listed. An unknown family, browser, country or a malformed
   time rejects the manifest. The last 50 refusals per site are kept in
   memory for the panel.
+  `headers` run after the four lists, on the names in `hosts` (all of the
+  site's when empty; `*.example.com` matches below it): each rule's
+  `require` maps a header to the values accepted (compared without case;
+  a header with no values listed is refused), and a request missing one
+  is answered by `action`: `deny` (403, the default) or `redirect` (302,
+  `Cache-Control: no-store`, `Vary` on the headers) to `to`, a template
+  with `{path}` (the escaped path without its leading slash), `{query}`
+  (the whole query string), `{query.<name>}` (one parameter, escaped) and
+  `{host}`; it must be an http(s) address whose scheme and host are
+  written out, or a path on the same name. `methods` are the ones the
+  redirect is for; another method without the header gets the 403.
+  `except` are User-Agent fragments (robot names are in the User-Agent)
+  let through without the header. `mode: "report"` lets every request
+  through and writes down what the rule would have done: in `blocks`
+  (`rule`, `action`, `report: true`, kept apart from real refusals, 50 of
+  each) and per day in the `seen` tally (`rules: [{rule, days: [{day,
+  pass, fail, except}]}]`, 35 days in the machine's time zone, counted in
+  memory and written with the rest every minute; forgetting the tally
+  keeps them). `name` is lower-case letters, digits, `.`, `_` or `-`,
+  unique in the list.
 - `attack` is under-attack mode: before anything is served, the browser
   finds a number whose SHA-256 with the challenge starts with `bits` zero
   bits (8 to 24, default 16; each bit doubles the work, checking it is one

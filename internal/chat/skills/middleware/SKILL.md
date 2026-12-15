@@ -60,6 +60,7 @@ manifest and take the code out.
 | --- | --- | --- |
 | keep out a crawler, AI crawlers, SEO bots, `curl`/scripts, a User-Agent, a browser, a country | `security` (`bots`, `agents`, `browsers`, `countries`) | § 8, "Who gets in by what it says it is"; panel: site → Security |
 | AI crawlers only by day, in at night | `security.bots.window` | § 8 |
+| robots that pass as a browser clicking links (affiliate/tracking doors), a header every real request carries | `security.headers` (`require`, `except`, `action` deny/redirect, `mode: "report"` first) | § 8 |
 | never serve `/wp-login.php`, `/xmlrpc.php`, an old `/admin` | `security.paths` (404 before the site); `.env`, `.git/`, `.ssh/`, keys and `/etc/passwd` are already cut on every site | § 8 |
 | a password for the site or for `/admin` | `access.password`, `access.routes` (set from the panel: it hashes) | § 8 |
 | only some networks, or ban some addresses | `access.allow`, `access.deny`, per path in `access.routes` | § 8 |
@@ -947,6 +948,41 @@ asks; this refuses). Serving a `robots.txt` as well is fine.
   `/.well-known` cannot be listed.
 - `message` replaces the line a refused visitor reads (403, the site's
   design). A visitor is never told which rule.
+- `headers` asks a request to carry a header with one of some values,
+  before the process sees it. For robot networks that pass as browsers
+  (real User-Agents, thousands of addresses) and that the lists cannot
+  see, but that do not send what a browser adds when a person clicks:
+
+  ```json
+  "headers": [{
+    "name": "human-click",
+    "hosts": ["go.example.com"],
+    "methods": ["GET"],
+    "require": { "Sec-Fetch-Site": ["same-site", "cross-site"] },
+    "except": ["ChatGPT-User", "Claude-User", "Perplexity-User"],
+    "action": "redirect",
+    "to": "https://example.com/item/{path}?ref={query.ref}",
+    "mode": "report"
+  }]
+  ```
+
+  `hosts` limits it to some of the site's names (`*.example.com` too):
+  an API on the same process is called by programs that never send
+  `Sec-Fetch-*`, so name the door, not the site. Every header in
+  `require` must be there with one of its values (no case). `except` are
+  User-Agent fragments or robot names let through without it. `action`
+  is `deny` (403) or `redirect` (302 to `to`: `{path}` without its first
+  slash, `{query}`, `{query.<name>}` escaped, `{host}`; the scheme and
+  host are written out). `methods` are the ones the redirect is for; any
+  other method without the header gets a 403. A person who opens the
+  link from a chat, a mail or the address bar sends `none`, so prefer
+  `redirect` to a page that does the same thing by a click. **Always
+  start with `"mode": "report"`**: everything passes, `site security
+  <domain> blocks` lists what the rule would have done (marked report)
+  and `site security <domain>` shows each rule's requests per day with
+  and without the header and the exceptions. Compare that with what the
+  site knows is real (sales, sign-ups) before `"enforce"`. Counting costs
+  no disk write per request.
 - In a site with `services`, a service's `security` adds to the site's,
   never opens what the site closed.
 

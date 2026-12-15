@@ -53,6 +53,16 @@ func TestServeAnswersEverySectionOfTheAPI(t *testing.T) {
 	os.MkdirAll(shop, 0o755)
 	os.WriteFile(filepath.Join(shop, "index.html"), []byte("<p>shop</p>"), 0o644)
 	os.WriteFile(filepath.Join(shop, "site.json"), []byte(`{"version":2,"security":{"bots":{"deny":["ai"]},"paths":["/wp-login.php"]}}`), 0o644)
+	// A link door on one of a site's names: what no person clicked goes
+	// to the product page, the other name is left alone.
+	links := filepath.Join(root, "sites", "links.example")
+	os.MkdirAll(links, 0o755)
+	os.WriteFile(filepath.Join(links, "index.html"), []byte("<p>links</p>"), 0o644)
+	os.WriteFile(filepath.Join(links, "X42.html"), []byte("<p>to the shop</p>"), 0o644)
+	os.WriteFile(filepath.Join(links, "site.json"), []byte(`{"version":2,"aliases":["go.links.example"],"security":{"headers":[{
+		"name":"human-click","hosts":["go.links.example"],"methods":["GET"],
+		"require":{"Sec-Fetch-Site":["same-site","cross-site"]},"except":["ChatGPT-User"],
+		"action":"redirect","to":"https://links.example/item/{path}?ref={query.ref}"}]}}`), 0o644)
 	// And two under attack: one charging, one whose deadline has passed
 	// and that the sweep must write down as off.
 	for name, attack := range map[string]string{
@@ -408,6 +418,40 @@ func TestServeAnswersEverySectionOfTheAPI(t *testing.T) {
 			t.Errorf("%s got %d", p, code)
 		}
 	}
+	// A header rule, through the whole chain: the redirect is the house's,
+	// and only the name it was written for is asked.
+	linkClick := func(host, ua, fetchSite string) (int, string) {
+		t.Helper()
+		for wait := time.Now().Add(10 * time.Second); ; {
+			req, _ := http.NewRequest("GET", "http://"+s.Listen+"/X42.html?ref=mail", nil)
+			req.Host = host
+			req.Header.Set("User-Agent", ua)
+			if fetchSite != "" {
+				req.Header.Set("Sec-Fetch-Site", fetchSite)
+			}
+			resp, err := noFollow.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusNotFound || time.Now().After(wait) {
+				return resp.StatusCode, resp.Header.Get("Location")
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	if code, to := linkClick("go.links.example", browser, ""); code != http.StatusFound || to != "https://links.example/item/X42.html?ref=mail" {
+		t.Errorf("a click nobody made: %d %q", code, to)
+	}
+	if code, _ := linkClick("go.links.example", browser, "same-site"); code != 200 {
+		t.Errorf("a person's click: %d", code)
+	}
+	if code, _ := linkClick("go.links.example", "Mozilla/5.0 (compatible; ChatGPT-User/1.0)", ""); code != 200 {
+		t.Errorf("an assistant's click: %d", code)
+	}
+	if code, _ := linkClick("links.example", "Go-http-client/2.0", ""); code != 200 {
+		t.Errorf("the site's other name: %d", code)
+	}
 	// Under attack, after the security door (a probe is still a plain 404
 	// and costs nothing) and before the site.
 	challenged := func(host, path string) (int, string) {
@@ -565,6 +609,13 @@ func TestServeAnswersEverySectionOfTheAPI(t *testing.T) {
 	}
 	if code, body := get("/sites/shop.example/security/blocks"); code != 200 || !strings.Contains(body, "GPTBot") || !strings.Contains(body, `".git/"`) {
 		t.Errorf("the refusals are not listed: %d %s", code, body)
+	}
+	if code, body := get("/sites/links.example/security/blocks"); code != 200 || !strings.Contains(body, `"rule": "human-click"`) || !strings.Contains(body, `"action": "redirect"`) {
+		t.Errorf("the header rule's redirect is not listed: %d %s", code, body)
+	}
+	if code, body := get("/sites/links.example/security/seen"); code != 200 || !strings.Contains(body, `"rule": "human-click"`) ||
+		!strings.Contains(body, `"pass": 1,`) || !strings.Contains(body, `"fail": 1,`) || !strings.Contains(body, `"except": 1`) {
+		t.Errorf("the header rule's days are not tallied: %d %s", code, body)
 	}
 
 	// The ready event carries what was wired.
