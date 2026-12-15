@@ -52,13 +52,36 @@ type Entry struct {
 
 // Table is a site's tally, heaviest first.
 type Table struct {
-	Countries []Entry   `json:"countries"`
-	Bots      []Entry   `json:"bots"`
-	Browsers  []Entry   `json:"browsers"`
-	Agents    []Entry   `json:"agents"`
-	Since     time.Time `json:"since"`
-	Total     int64     `json:"total"`
+	Countries []Entry `json:"countries"`
+	Bots      []Entry `json:"bots"`
+	Browsers  []Entry `json:"browsers"`
+	Agents    []Entry `json:"agents"`
+	// Rules are the header rules' daily totals, newest day first.
+	Rules []RuleTally `json:"rules"`
+	Since time.Time   `json:"since"`
+	Total int64       `json:"total"`
 }
+
+// RuleTally is what one header rule said, day by day: the numbers a rule
+// in report mode is there to give before anyone enforces it.
+type RuleTally struct {
+	Rule string    `json:"rule"`
+	Days []RuleDay `json:"days"`
+}
+
+// RuleDay is one day of a rule, in the machine's time zone: requests that
+// carried the header (pass), that did not (fail) and that did not but
+// were let through by an exception (except).
+type RuleDay struct {
+	Day    string `json:"day"`
+	Pass   int64  `json:"pass"`
+	Fail   int64  `json:"fail"`
+	Except int64  `json:"except"`
+}
+
+// ruleDaysKept is how many days of a rule are kept: enough for a week in
+// report mode and the month after it is enforced.
+const ruleDaysKept = 35
 
 // Book is every site's tally, kept under data/seen/<domain>.json.
 type Book struct {
@@ -98,12 +121,20 @@ func (b *Book) Note(domain, country, ua string) {
 	}
 }
 
+// Rule writes down what a header rule said of one request to domain. Like
+// Note it only counts in memory; Flush writes.
+func (b *Book) Rule(domain, rule, outcome string) {
+	if r := b.site(domain); r != nil {
+		r.rule(rule, outcome)
+	}
+}
+
 // Table is domain's tally.
 func (b *Book) Table(domain string) Table {
 	if r := b.site(domain); r != nil {
 		return r.table()
 	}
-	return Table{Countries: []Entry{}, Bots: []Entry{}, Browsers: []Entry{}, Agents: []Entry{}}
+	return Table{Countries: []Entry{}, Bots: []Entry{}, Browsers: []Entry{}, Agents: []Entry{}, Rules: []RuleTally{}}
 }
 
 // Forget empties domain's tally: a rule was written, the crawler stopped
@@ -151,6 +182,7 @@ type registry struct {
 	bots      map[string]*Entry
 	browsers  map[string]*Entry
 	agents    map[string]*Entry
+	rules     map[string]map[string]*RuleDay // rule, day
 	cache     map[string]class
 	since     time.Time
 	total     int64
@@ -167,16 +199,17 @@ type class struct {
 }
 
 type stored struct {
-	Countries []Entry   `json:"countries,omitempty"`
-	Bots      []Entry   `json:"bots,omitempty"`
-	Browsers  []Entry   `json:"browsers,omitempty"`
-	Agents    []Entry   `json:"agents,omitempty"`
-	Since     time.Time `json:"since"`
-	Total     int64     `json:"total"`
+	Countries []Entry     `json:"countries,omitempty"`
+	Bots      []Entry     `json:"bots,omitempty"`
+	Browsers  []Entry     `json:"browsers,omitempty"`
+	Agents    []Entry     `json:"agents,omitempty"`
+	Rules     []RuleTally `json:"rules,omitempty"`
+	Since     time.Time   `json:"since"`
+	Total     int64       `json:"total"`
 }
 
 func newRegistry(path string, now func() time.Time) *registry {
-	r := &registry{path: path, now: now, cache: map[string]class{}, since: now()}
+	r := &registry{path: path, now: now, cache: map[string]class{}, rules: map[string]map[string]*RuleDay{}, since: now()}
 	r.reset()
 	var s stored
 	// A file that does not read is a tally that starts over, and nothing
@@ -192,6 +225,14 @@ func newRegistry(path string, now func() time.Time) *registry {
 		fill(r.bots, s.Bots)
 		fill(r.browsers, s.Browsers)
 		fill(r.agents, s.Agents)
+		for _, t := range s.Rules {
+			days := map[string]*RuleDay{}
+			for i := range t.Days {
+				d := t.Days[i]
+				days[d.Day] = &d
+			}
+			r.rules[t.Rule] = days
+		}
 		if !s.Since.IsZero() {
 			r.since = s.Since
 		}
@@ -245,6 +286,57 @@ func (r *registry) note(country, ua string) {
 	if cl.browser != "" {
 		bump(r.browsers, cl.browser, browserName(cl.browser), "", now)
 	}
+}
+
+func (r *registry) rule(rule, outcome string) {
+	day := r.now().Format("2006-01-02")
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	days := r.rules[rule]
+	if days == nil {
+		days = map[string]*RuleDay{}
+		r.rules[rule] = days
+	}
+	d := days[day]
+	if d == nil {
+		d = &RuleDay{Day: day}
+		days[day] = d
+		// A new day is when the oldest goes: once a day per rule, not
+		// on every request.
+		if len(days) > ruleDaysKept {
+			oldest := day
+			for k := range days {
+				if k < oldest {
+					oldest = k
+				}
+			}
+			delete(days, oldest)
+		}
+	}
+	switch outcome {
+	case security.HeaderPass:
+		d.Pass++
+	case security.HeaderFail:
+		d.Fail++
+	case security.HeaderExcept:
+		d.Except++
+	}
+	r.dirty = true
+}
+
+// ruleRows is every rule's days, newest first, rules by name.
+func ruleRows(m map[string]map[string]*RuleDay) []RuleTally {
+	out := make([]RuleTally, 0, len(m))
+	for name, days := range m {
+		t := RuleTally{Rule: name, Days: make([]RuleDay, 0, len(days))}
+		for _, d := range days {
+			t.Days = append(t.Days, *d)
+		}
+		sort.Slice(t.Days, func(i, j int) bool { return t.Days[i].Day > t.Days[j].Day })
+		out = append(out, t)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Rule < out[j].Rule })
+	return out
 }
 
 func classify(ua string) class {
@@ -314,7 +406,7 @@ func trim(m map[string]*Entry, keep int) {
 func (r *registry) table() Table {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return Table{Countries: rows(r.countries), Bots: rows(r.bots), Browsers: rows(r.browsers), Agents: rows(r.agents), Since: r.since, Total: r.total}
+	return Table{Countries: rows(r.countries), Bots: rows(r.bots), Browsers: rows(r.browsers), Agents: rows(r.agents), Rules: ruleRows(r.rules), Since: r.since, Total: r.total}
 }
 
 // rows is a table heaviest first: the one eating the bandwidth on top.
@@ -332,6 +424,9 @@ func rows(m map[string]*Entry) []Entry {
 	return out
 }
 
+// forget keeps the header rules' days: they are not a list to read who
+// calls from but the evidence a rule is judged on, and emptying the table
+// to see a crawler go away should not throw away a week of report.
 func (r *registry) forget() {
 	r.mu.Lock()
 	r.reset()
@@ -348,7 +443,7 @@ func (r *registry) flush() {
 		r.mu.Unlock()
 		return
 	}
-	s := stored{Countries: rows(r.countries), Bots: rows(r.bots), Browsers: rows(r.browsers), Agents: rows(r.agents), Since: r.since, Total: r.total}
+	s := stored{Countries: rows(r.countries), Bots: rows(r.bots), Browsers: rows(r.browsers), Agents: rows(r.agents), Rules: ruleRows(r.rules), Since: r.since, Total: r.total}
 	r.dirty = false
 	r.mu.Unlock()
 	_ = os.MkdirAll(filepath.Dir(r.path), 0o755)

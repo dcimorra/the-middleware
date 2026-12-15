@@ -296,6 +296,7 @@ var SiteCatalog = map[string]SiteEntry{
 	"refused-bot":     {403, Locked, "Closed", "This site is closed to robots. If you are a person, something in your browser says you are not.", 0, 0, "noindex, nofollow"},
 	"refused-browser": {403, Locked, "Closed", "This site cannot be opened with this browser. Please try another one.", 0, 0, "noindex, nofollow"},
 	"refused-agent":   {403, Locked, "Closed", "This site is closed to this program.", 0, 0, "noindex, nofollow"},
+	"refused-header":  {403, Locked, "Closed", "This address only opens from a link on a page. If you are a person, open it from the page that showed it to you.", 0, 0, "noindex, nofollow"},
 }
 
 // ChallengeText is what the under-attack challenge says while it works.

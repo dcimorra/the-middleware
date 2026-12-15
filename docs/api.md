@@ -700,7 +700,7 @@ The external programs the modules run (the agent CLIs), installed under
 | POST | `/inbound/panel-key` | → `{on, key, param, since}`; a new key (any earlier one stops working), in this answer only, with the caller's cookie set |
 | DELETE | `/inbound/panel-key` | → `{on: false}`; the panel answers at its address again |
 | PUT | `/inbound/local` | `{open, http?, dns?}` → `doors`; the local door's listeners (plain HTTP and the name server), 400 when an address is malformed or collides with the ports door |
-| GET | `/sites/{domain}/security/seen` | who called at the site → `{countries, bots, browsers, agents: [{key, name, extra, count, first, last}], since, total}`, heaviest first; counted before the security rules, so what they shut out is there too. In the `read` scope (`middleware site security <domain>`) |
+| GET | `/sites/{domain}/security/seen` | who called at the site → `{countries, bots, browsers, agents: [{key, name, extra, count, first, last}], rules: [{rule, days: [{day, pass, fail, except}]}], since, total}`, heaviest first (`rules` are the header rules' days, newest first); counted before the security rules, so what they shut out is there too. In the `read` scope (`middleware site security <domain>`) |
 | POST | `/sites/{domain}/security/seen/forget` | → `{ok}`; empties the tally |
 | GET | `/sites/{domain}/previews` | `{previews: [{name, branch, pushed}]}`: the site's previews (`previews` in its manifest), one test copy per branch pushed to its repository; each is a site of its own, removed with `DELETE /sites/{name}` |
 | GET | `/sites/{domain}/canary` | `{running: {port, percent, revision, started, until, requests, errors, stable_requests, stable_errors} \| null, failed: {revision, at, reason} \| null}`: the canary serving part of the traffic now (`run.canary`), and the last generation one rolled back, which is not started again until a new revision or a restart |
@@ -778,7 +778,7 @@ through the manifest; these routes are what the panel reads beside them.
 | method | path | result |
 | --- | --- | --- |
 | GET | `/security/catalog` | → `{families: [{key, name, note}], robots: [{name, family}], browsers: [{key, name, note}], builtin_paths: [], your_country, geo: {month, ranges, loaded, checked, error, credit, credit_url}}`; `geo` is the house's own country table, asked when Cloudflare sends no country |
-| GET | `/sites/{domain}/security/blocks` | → `[{at, ip, reason, what, path, agent, country}]`, the last 50 refusals, newest first (kept in memory). In the `read` scope, so a site's turn reads it (`middleware site security <domain> blocks`) |
+| GET | `/sites/{domain}/security/blocks` | → `[{at, ip, reason, what, path, agent, country, rule, action, report}]`, the last 50 refusals and the last 50 a header rule in report mode would have made (`report: true`), newest first (kept in memory). `rule` and `action` (`deny`, `redirect`) are a header rule's. In the `read` scope, so a site's turn reads it (`middleware site security <domain> blocks`) |
 
 ## Agents
 

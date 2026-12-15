@@ -35,6 +35,10 @@ type Rules struct {
 	// Paths are prefixes this site does not serve, on top of the house
 	// list every site gets (BuiltinPaths).
 	Paths []string `json:"paths,omitempty"`
+	// Headers ask for a header with one of some values (headers.go):
+	// what a browser sends when a person clicks, and a robot network
+	// dressed as a browser does not.
+	Headers []HeaderRule `json:"headers,omitempty"`
 	// Message replaces the line a refused visitor reads.
 	Message string `json:"message,omitempty"`
 }
@@ -99,6 +103,7 @@ type Filter struct {
 	window                    *window
 	noUA                      bool
 	paths                     []string
+	headers                   []*headerRule
 	message                   string
 }
 
@@ -140,6 +145,9 @@ func Compile(r *Rules) (*Filter, error) {
 	}
 	if f.paths, err = readPaths(r.Paths); err != nil {
 		return nil, fmt.Errorf("paths: %w", err)
+	}
+	if f.headers, err = readHeaderRules(r.Headers); err != nil {
+		return nil, fmt.Errorf("headers%w", err)
 	}
 	if b := r.Bots; b != nil {
 		if f.botDeny, err = readKeys(b.Deny, strings.ToLower, isFamily, "a robot family"); err != nil {

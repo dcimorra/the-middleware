@@ -13,8 +13,10 @@ import (
 const siteSecurityUsage = `usage: middleware site security <domain> [command]
 
   seen        who calls at the site: countries, robots, browsers and the
-              User-Agents no table knows, heaviest first (the default)
-  blocks      the last 50 requests the site's security rules refused
+              User-Agents no table knows, heaviest first (the default),
+              and each header rule's requests per day: pass, fail, except
+  blocks      the last 50 requests the site's security rules refused, and
+              those a header rule in report mode would have
   catalog     the robot families, robots, browsers and probe paths the
               rules may name
 
@@ -51,6 +53,7 @@ func (e *Env) siteSecurity(c common, cl *Client, domain string, args []string) e
 		if err := json.Unmarshal(raw, &tb); err != nil {
 			return err
 		}
+		e.printRuleTallies(tb.Rules)
 		if tb.Total == 0 {
 			fmt.Fprintf(e.Stdout, "nobody counted at %s yet\n", domain)
 			return nil
@@ -98,7 +101,17 @@ func (e *Env) siteSecurity(c common, cl *Client, domain string, args []string) e
 			return nil
 		}
 		for _, b := range list {
-			fmt.Fprintf(e.Stdout, "%s  %-7s %-24s %s", b.At.Local().Format("01-02 15:04:05"), b.Reason, b.What, b.Path)
+			why := b.What
+			if b.Rule != "" {
+				// A header rule: its name and what it did, or would
+				// have done when it only reports.
+				why = b.Rule + " " + b.Action
+				if b.Report {
+					why += " (report)"
+				}
+				why += ": " + b.What
+			}
+			fmt.Fprintf(e.Stdout, "%s  %-7s %-24s %s", b.At.Local().Format("01-02 15:04:05"), b.Reason, why, b.Path)
 			if b.Country != "" {
 				fmt.Fprintf(e.Stdout, "  [%s]", b.Country)
 			}
@@ -153,5 +166,21 @@ func (e *Env) siteSecurity(c common, cl *Client, domain string, args []string) e
 	default:
 		fmt.Fprint(e.Stderr, siteSecurityUsage)
 		return fmt.Errorf("site security: unknown command %q", verb)
+	}
+}
+
+// printRuleTallies is the header rules' days: requests with the header,
+// without it, and without it but let through by an exception.
+func (e *Env) printRuleTallies(rules []seen.RuleTally) {
+	for _, t := range rules {
+		fmt.Fprintf(e.Stdout, "header rule %s\n  %-10s %10s %10s %10s\n", t.Rule, "day", "pass", "fail", "except")
+		for i, d := range t.Days {
+			if i == 14 {
+				fmt.Fprintf(e.Stdout, "  … %d more days (--json for all)\n", len(t.Days)-14)
+				break
+			}
+			fmt.Fprintf(e.Stdout, "  %-10s %10d %10d %10d\n", d.Day, d.Pass, d.Fail, d.Except)
+		}
+		fmt.Fprintln(e.Stdout)
 	}
 }
