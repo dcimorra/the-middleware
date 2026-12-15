@@ -1079,7 +1079,9 @@ func sitesTable(sites []Site) string {
 	return b.String()
 }
 
-var nextRe = regexp.MustCompile(`(?im)^\s*\**next\**\s*:\s*\**\s*([0-9][0-9hms ]*)\s*(?:[,;—–-]\s*(.*))?$`)
+var nextRe = regexp.MustCompile(`(?im)^\s*\**next\**\s*:\s*\**\s*([0-9][0-9dhms ]*)\s*(?:[,;—–-]\s*(.*))?$`)
+
+var daysRe = regexp.MustCompile(`[0-9]+d`)
 
 // parseNext reads the "Next:" line: how long to wait and why.
 func parseNext(text string) (time.Duration, string) {
@@ -1088,7 +1090,16 @@ func parseNext(text string) (time.Duration, string) {
 		return 0, ""
 	}
 	last := m[len(m)-1]
-	d, err := time.ParseDuration(strings.ReplaceAll(strings.TrimSpace(last[1]), " ", ""))
+	// Days are not a unit time.ParseDuration knows, and an agent whose
+	// goal is measured in visits sleeps in days: "3d", "2d12h".
+	span := daysRe.ReplaceAllStringFunc(strings.ReplaceAll(strings.TrimSpace(last[1]), " ", ""), func(s string) string {
+		n, err := strconv.Atoi(strings.TrimSuffix(s, "d"))
+		if err != nil || n > 3650 {
+			return s
+		}
+		return strconv.Itoa(n*24) + "h"
+	})
+	d, err := time.ParseDuration(span)
 	if err != nil {
 		if n, err := strconv.Atoi(strings.TrimSpace(last[1])); err == nil {
 			d = time.Duration(n) * time.Minute

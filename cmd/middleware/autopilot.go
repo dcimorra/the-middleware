@@ -54,6 +54,12 @@ func buildPilot(a *app.App, w *wireHook) *autopilot.Pilot {
 				}
 				s := autopilot.Site{Domain: sn.Domain, Mode: string(sn.Mode), Alive: sn.Alive, Failures: sn.Failures, Error: sn.Error,
 					OptOut: sn.Manifest.Autopilot != nil && !*sn.Manifest.Autopilot}
+				// A site handed whole to its own agent (Singularity) is
+				// that agent's: the network's neither watches nor wakes
+				// for it.
+				if w.singular != nil && w.singular.Holds(sn.Domain) {
+					s.OptOut = true
+				}
 				if n := len(sn.Checks); n >= 3 && !sn.Checks[n-1].OK && !sn.Checks[n-2].OK && !sn.Checks[n-3].OK {
 					s.Down = true
 				}

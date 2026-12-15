@@ -202,6 +202,18 @@ var ownerOnly = []string{
 	"POST " + siteBase + "/staging/promote",
 	"POST " + siteBase + "/staging/undo",
 	"POST " + siteBase + "/staging/refresh",
+	// Handing the site whole to an agent (internal/singularity) is its
+	// owner's alone: the agent then decides everything about it.
+	"GET " + siteBase + "/singularity",
+	"PUT " + siteBase + "/singularity",
+	"DELETE " + siteBase + "/singularity",
+	"POST " + siteBase + "/singularity/on",
+	"POST " + siteBase + "/singularity/off",
+	"POST " + siteBase + "/singularity/stop",
+	"POST " + siteBase + "/singularity/wake",
+	"GET " + siteBase + "/singularity/journal",
+	"POST " + siteBase + "/singularity/done",
+	"POST " + siteBase + "/singularity/give-up",
 	// An export is the whole site, its secrets and its databases'
 	// copies: the owner's to take away (exports.go in the API).
 	"GET " + siteBase + "/export",

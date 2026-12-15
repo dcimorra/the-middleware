@@ -138,6 +138,30 @@ var scopeRoutes = map[string][]string{
 		"PUT /api/v1/crew/{agent}/vault/{key}",
 		"DELETE /api/v1/crew/{agent}/vault/{key}",
 	},
+	// singularity is what the agent a site was handed to whole
+	// (internal/singularity) opens beside the site's own TurnScopes, for
+	// that site and the test copies that are its own: the site's numbers,
+	// its test copies and its canary, which are the owner's to decide
+	// and so, there, its; and its own mission, with the word that ends
+	// it. Never a token's.
+	"singularity": {
+		"GET /api/v1/sites/{domain}/visits",
+		"GET /api/v1/sites/{domain}/webvitals",
+		"GET /api/v1/sites/{domain}/uptime",
+		"GET /api/v1/sites/{domain}/network",
+		"GET /api/v1/sites/{domain}/staging",
+		"POST /api/v1/sites/{domain}/staging",
+		"POST /api/v1/sites/{domain}/staging/promote",
+		"POST /api/v1/sites/{domain}/staging/undo",
+		"POST /api/v1/sites/{domain}/staging/refresh",
+		"GET /api/v1/sites/{domain}/canary",
+		"POST /api/v1/sites/{domain}/canary/promote",
+		"POST /api/v1/sites/{domain}/canary/rollback",
+		"GET /api/v1/sites/{domain}/singularity",
+		"GET /api/v1/sites/{domain}/singularity/journal",
+		"POST /api/v1/sites/{domain}/singularity/done",
+		"POST /api/v1/sites/{domain}/singularity/give-up",
+	},
 	// import is a site arriving from another installation (V1): its
 	// bundle, its last copy, the commit, and seeing whether it came up or
 	// removing it when it did not. Always for one site, and made to
@@ -206,6 +230,10 @@ func AutopilotScopes() []string {
 	return []string{"read", "restart", "deploy", "tasks", "backups", "autopilot"}
 }
 
+// SingularityScopes are what a turn of the agent a site was handed to
+// opens for site (its own, or a test copy of its own) beside TurnScopes.
+func SingularityScopes(site string) []string { return []string{"singularity:" + site} }
+
 // CrewScopes are what a turn of a crew agent opens over the socket: its
 // own routes, and no site, setting, token or other agent.
 func CrewScopes() []string { return []string{"crew"} }
@@ -225,6 +253,9 @@ func CheckScopes(scopes []string, validSite func(string) bool) error {
 		}
 		if action == "crew" {
 			return fmt.Errorf("%w: crew is the crew agents' own, never a token's", ErrBadScope)
+		}
+		if action == "singularity" {
+			return fmt.Errorf("%w: singularity is a site's autonomous agent's own, never a token's", ErrBadScope)
 		}
 		if action == "autopilot" {
 			return fmt.Errorf("%w: autopilot is the autonomous agent's own, never a token's", ErrBadScope)

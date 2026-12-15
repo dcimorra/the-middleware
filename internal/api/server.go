@@ -31,6 +31,7 @@ import (
 	"github.com/dcimorra/the-middleware/internal/nodes"
 	"github.com/dcimorra/the-middleware/internal/publish"
 	"github.com/dcimorra/the-middleware/internal/settings"
+	"github.com/dcimorra/the-middleware/internal/singularity"
 	"github.com/dcimorra/the-middleware/internal/sites"
 )
 
@@ -135,6 +136,9 @@ type Server struct {
 	// reach, when set, is the other sites a conversation works on beside
 	// its own (chat.Manager.Reach; RegisterAgents sets it).
 	reach func(name string) []string
+	// singular is the sites handed to an agent (RegisterSingularity
+	// sets it).
+	singular *singularity.Engine
 	// pilot is the autonomous agent (RegisterAutopilot sets it).
 	pilot *autopilot.Pilot
 	// moves are the sites moving to another node, by name.
@@ -383,6 +387,23 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				caller.Scopes = append(caller.Scopes, auth.TurnScopes(d)...)
 			}
 		}
+		// The session of the agent the site was handed to: the site's
+		// numbers, its test copies and its canary are its own to use, and
+		// each copy of its mission is its own as the site is. Asked of
+		// the mission at each request, so a copy it made a moment ago
+		// answers its next command.
+		if eng := s.singularityOf(); eng != nil && caller.Conversation != "" && eng.Mine(caller.Conversation) == caller.Turn {
+			caller.Singular = true
+			caller.Scopes = append(caller.Scopes, auth.SingularityScopes(caller.Turn)...)
+			for _, d := range eng.Copies(caller.Turn) {
+				if caller.Hosts == nil {
+					caller.Hosts = map[string]bool{}
+				}
+				caller.Hosts[d] = true
+				caller.Scopes = append(caller.Scopes, auth.TurnScopes(d)...)
+				caller.Scopes = append(caller.Scopes, auth.SingularityScopes(d)...)
+			}
+		}
 	}
 	r = r.WithContext(auth.WithCaller(r.Context(), caller))
 	_, pattern := s.mux.Handler(r)
@@ -421,6 +442,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.writeError(w, r, Errorf(http.StatusForbidden, "a crew agent reaches its own status, requests, vault and mail, and nothing else; %s is the operator's", pattern))
 			return
 		}
+		if caller.Singular {
+			if eng := s.singularityOf(); eng != nil {
+				eng.Note(caller.Turn, singularity.Entry{Kind: autopilot.KindRefused, Message: "the house refused " + r.Method + " " + r.URL.Path})
+			}
+		}
 		if caller.Turn != "" {
 			// An agent reaching for the operator's routes is worth knowing
 			// about: it is what a prompt injected into a site's turn does.
@@ -441,12 +467,25 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, r, Errorf(http.StatusForbidden, "this token's scopes (%s) do not open %s", strings.Join(caller.Scopes, ", "), pattern))
 		return
 	}
+	if caller.Singular && !public && r.Method != http.MethodGet {
+		// What it had the house do is in the journal it cannot write.
+		if eng := s.singularityOf(); eng != nil {
+			eng.Note(caller.Turn, singularity.Entry{Kind: autopilot.KindCall, TurnID: "", Message: r.Method + " " + r.URL.RequestURI()})
+		}
+	}
 	if caller.Autopilot && !public {
 		// Every call it makes is in its journal, and a site whose
 		// manifest keeps it out is not there for it.
 		site := siteIn(pattern, r.URL.Path)
 		if s.pilot == nil {
 			s.writeError(w, r, Errorf(http.StatusServiceUnavailable, "the autonomous agent is not running"))
+			return
+		}
+		if eng := s.singularityOf(); site != "" && eng != nil && eng.Holds(site) {
+			// One agent per site: a site handed whole to its own is not
+			// the network's to watch or change.
+			s.pilot.Note(autopilot.Entry{Kind: autopilot.KindRefused, Domain: site, Message: "the site is in its own agent's hands: " + r.Method + " " + r.URL.Path})
+			s.writeError(w, r, Errorf(http.StatusForbidden, "%s was handed whole to its own autonomous agent (Singularity): it is not yours while that is on", site))
 			return
 		}
 		if site != "" && s.pilot.Excluded(site) {

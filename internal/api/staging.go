@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/dcimorra/the-middleware/internal/auth"
 	"github.com/dcimorra/the-middleware/internal/events"
 	"github.com/dcimorra/the-middleware/internal/inbound"
 	"github.com/dcimorra/the-middleware/internal/sites"
@@ -59,6 +60,12 @@ func (s *Server) stagingCreate(w http.ResponseWriter, r *http.Request) (any, err
 	res, err := m.CreateStaging(ctx, domain, body.Name)
 	if err != nil {
 		return nil, stagingError(err)
+	}
+	// A copy the site's autonomous agent made is its own from here on.
+	if c := auth.FromContext(r.Context()); c.Singular && c.Turn == domain {
+		if eng := s.singularityOf(); eng != nil {
+			eng.AddCopy(domain, res.Site.Domain)
+		}
 	}
 	out := map[string]any{}
 	raw, _ := json.Marshal(res)

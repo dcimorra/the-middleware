@@ -116,6 +116,19 @@ func For(e events.Event) (Message, bool) {
 			return Message{Kind: KindCritical, Title: title, Body: e.Message, URL: where, Tag: "crew-" + site + "-" + rid}, true
 		}
 		return Message{Kind: KindTurn, Title: name + " asks you something", Body: e.Message, URL: where, Tag: "crew-" + site + "-" + rid}, true
+	case "singularity.done", "singularity.gave_up":
+		// The one thing the agent a site was handed to says to the
+		// operator: how its goal ended. It may come months after the
+		// switch, so it says which site and what, not only "done".
+		title := site + ": the goal is met"
+		if e.Type == "singularity.gave_up" {
+			title = site + ": the goal cannot be met"
+		}
+		body, _ := e.Data["summary"].(string)
+		if body == "" {
+			body = e.Message
+		}
+		return Message{Kind: KindCritical, Title: title, Body: body, URL: link("singularity"), Tag: "singularity-" + site}, true
 	case "agent.done", "agent.error":
 		// The site door's conversations have a program on the other side,
 		// not a person waiting.
@@ -126,7 +139,7 @@ func For(e events.Event) (Message, bool) {
 		// Nor the autonomous agent's turns, or the ones it hands to sites:
 		// it works all day with nobody waiting, and a push a turn would
 		// bury the ones that matter. Its journal says what it did.
-		if o, _ := e.Data["origin"].(string); o == "autopilot" || domain == "autopilot" || strings.HasPrefix(domain, "crew~") {
+		if o, _ := e.Data["origin"].(string); o == "autopilot" || o == "singularity" || domain == "autopilot" || strings.HasPrefix(domain, "crew~") {
 			return Message{}, false
 		}
 		where := "/#/sites/" + url.PathEscape(domain) + "/chat"

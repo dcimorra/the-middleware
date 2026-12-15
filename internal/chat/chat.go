@@ -180,6 +180,10 @@ const (
 	// hands its reports to (internal/maintenance): nobody watching while
 	// it runs, and a prompt of sizes and paths.
 	OriginMaintenance = "maintenance"
+	// OriginSingularity is a session of the agent a site was handed to
+	// whole (internal/singularity): nobody watching and nobody to ask,
+	// for as long as its goal takes.
+	OriginSingularity = "singularity"
 )
 
 // Conversation is one conversation's file.
@@ -281,6 +285,9 @@ type Options struct {
 	// CrewSettings, when set, is the provider and model a crew agent's
 	// conversations run with.
 	CrewSettings func(id string) (provider, model string)
+	// Copies, when set, are the test copies of a site its autonomous
+	// agent reaches as its own (internal/singularity).
+	Copies func(domain string) []string
 }
 
 // Usage is the book of subscription limits the turns fill.
@@ -1036,7 +1043,12 @@ func (m *Manager) SendWith(name, text string, o SendOptions) (string, error) {
 			req.Jail.Secrets = append(req.Jail.Secrets, filepath.Join(s.Workdir, "**", ".env*"))
 		}
 	} else {
-		system = Preamble(domain, s.Workdir, s.Jail) + sitesText(m.opts.Root, domain, s.Sites)
+		system = Preamble(domain, s.Workdir, s.Jail)
+		if c.Origin == OriginSingularity {
+			system += singularityText(m.opts.Root, domain, s.Workdir, s.Jail.Home, s.Sites)
+		} else {
+			system += sitesText(m.opts.Root, domain, s.Sites)
+		}
 		// Only Claude Code loads the skill by itself; the others are told
 		// to read it, and the project's own CLAUDE.md when it has no
 		// AGENTS.md (the file the others read), so a site written with
@@ -1618,6 +1630,14 @@ func (m *Manager) SetCrew(env func(id string) map[string]string, settings func(i
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.opts.CrewEnv, m.opts.CrewSettings = env, settings
+}
+
+// SetCopies tells the manager which test copies a site's autonomous agent
+// reaches (internal/singularity), once that exists.
+func (m *Manager) SetCopies(f func(domain string) []string) {
+	m.mu.Lock()
+	m.opts.Copies = f
+	m.mu.Unlock()
 }
 
 // SetTurnEnv sets Options.TurnEnv after the manager exists: the wiring
