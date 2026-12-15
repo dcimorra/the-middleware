@@ -169,6 +169,9 @@ func (s *Server) RegisterAutopilot(p *autopilot.Pilot, m *chat.Manager) {
 		if err := ReadJSON(r, &body); err != nil {
 			return nil, err
 		}
+		if eng := s.singularityOf(); eng != nil && eng.Holds(strings.ToLower(strings.TrimSpace(body.Domain))) {
+			return nil, Errorf(http.StatusForbidden, "%s was handed whole to its own autonomous agent (Singularity): it is not yours to hand work to while that is on", body.Domain)
+		}
 		id, err := p.Ask(strings.ToLower(strings.TrimSpace(body.Domain)), body.Text)
 		if err != nil {
 			p.Note(autopilot.Entry{Kind: autopilot.KindRefused, Domain: body.Domain, Message: "work not handed out: " + err.Error()})

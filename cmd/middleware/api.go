@@ -17,7 +17,7 @@ func init() {
 		apiHook = api.NewHook(a, Version)
 		return apiHook
 	}})
-	for _, name := range []string{"setup", "site", "events", "system", "token", "nodes", "autopilot", "crew"} {
+	for _, name := range []string{"setup", "site", "events", "system", "token", "nodes", "autopilot", "crew", "singularity"} {
 		subcommands[name] = cli.Command(name)
 	}
 	extraUsage += cli.Usage

@@ -73,6 +73,26 @@ func (m *Manager) Reach(name string) []string {
 		return nil
 	}
 	c := m.load(name)
+	if c.Origin == OriginSingularity {
+		// Not a list in its file: the copies its mission names today,
+		// one it made a moment ago included.
+		m.mu.Lock()
+		copies := m.opts.Copies
+		m.mu.Unlock()
+		if copies == nil {
+			return nil
+		}
+		var out []string
+		for _, d := range copies(domain) {
+			if d == domain || !manifest.ValidName(d) {
+				continue
+			}
+			if _, err := m.workdir(d); err == nil {
+				out = append(out, d)
+			}
+		}
+		return out
+	}
 	if c.Origin != "" && c.Origin != OriginPanel {
 		return nil
 	}

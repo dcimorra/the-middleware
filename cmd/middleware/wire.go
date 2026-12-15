@@ -61,6 +61,7 @@ import (
 	"github.com/dcimorra/the-middleware/internal/runtime"
 	"github.com/dcimorra/the-middleware/internal/settings"
 	"github.com/dcimorra/the-middleware/internal/shots"
+	"github.com/dcimorra/the-middleware/internal/singularity"
 	"github.com/dcimorra/the-middleware/internal/sitegroups"
 	"github.com/dcimorra/the-middleware/internal/sites"
 	"github.com/dcimorra/the-middleware/internal/sitetoken"
@@ -184,6 +185,7 @@ type wireHook struct {
 	fixer     *autofix.Fixer
 	pilot     *autopilot.Pilot
 	crew      *crew.Crew
+	singular  *singularity.Engine
 	updater   *update.Updater
 	mesh      *nodes.Mesh
 	fw        *firewall.Firewall
@@ -499,6 +501,13 @@ func buildWire(a *app.App) app.Hook {
 					}
 					t := autofix.Target{Domain: sn.Domain, Mode: string(sn.Mode), Failures: sn.Failures, Error: sn.Error,
 						OptOut: sn.Manifest.Autofix != nil && !*sn.Manifest.Autofix}
+					// A site handed whole to its own agent (Singularity) is
+					// repaired by that agent, which is woken when it fails:
+					// a second one editing the same folder would be two
+					// hands on one tool.
+					if w.singular != nil && w.singular.Holds(sn.Domain) {
+						t.OptOut = true
+					}
 					for _, c := range sn.Checks {
 						t.Checks = append(t.Checks, c.OK)
 					}
@@ -589,6 +598,10 @@ func buildWire(a *app.App) app.Hook {
 		// switched on, jailed to its desk, its own caller on the socket.
 		w.crew = buildCrew(a, w)
 		srv.RegisterCrew(w.crew, chatManager)
+		// The sites handed whole to an agent (internal/singularity): the
+		// walls are each site's own, the switch the operator's.
+		w.singular = buildSingularity(a)
+		srv.RegisterSingularity(w.singular)
 	}
 	srv.RegisterDomains(domains.New(domains.Options{DataDir: dataDir(a)}))
 	if theCache != nil {
@@ -714,6 +727,9 @@ func (w *wireHook) Run(ctx context.Context, a *app.App) error {
 	}
 	if w.crew != nil {
 		go w.crew.Run(ctx)
+	}
+	if w.singular != nil {
+		go w.singular.Run(ctx)
 	}
 	if w.backups != nil {
 		go w.backups.Run(ctx)

@@ -38,6 +38,7 @@ import { stoppedByNotice, keepRunningCard } from "./site-keep.js";
 import { canaryCard } from "./site-canary.js";
 import { previewsCard } from "./site-previews.js";
 import { stagingCard } from "./site-staging.js";
+import { singularityTab } from "./site-singularity.js";
 import { copyToNode, exportEntry } from "./site-import.js";
 import { resourcesCard } from "./site-resources.js";
 import { specsTab } from "./site-specs.js";
@@ -47,8 +48,8 @@ import { specsTab } from "./site-specs.js";
 // so instead of offering a button that fails.
 let shotsOff = false;
 
-const TABS = ["overview", "activity", "visits", "network", "resources", "manifest", "logs", "files", "chat", "tasks", "backups", "database", "specs", "access", "cache", "cluster", "moves"];
-const TAB_ICON = { overview: "gauge", activity: "activity", visits: "chart", network: "wifi", resources: "cpu", manifest: "code", logs: "list", files: "folder", chat: "chat", tasks: "clock", backups: "history", database: "box", specs: "file", access: "shield", cache: "box", cluster: "server", moves: "upload" };
+const TABS = ["overview", "activity", "visits", "network", "resources", "manifest", "logs", "files", "chat", "singularity", "tasks", "backups", "database", "specs", "access", "cache", "cluster", "moves"];
+const TAB_ICON = { overview: "gauge", activity: "activity", visits: "chart", network: "wifi", resources: "cpu", manifest: "code", logs: "list", files: "folder", chat: "chat", singularity: "sparkles", tasks: "clock", backups: "history", database: "box", specs: "file", access: "shield", cache: "box", cluster: "server", moves: "upload" };
 
 // The tabs a delegated user sees, by what opens them: the WAF, the edge
 // cache, the house's guard, the site's resources, its cluster and the
@@ -153,6 +154,7 @@ export function siteScreen({ domain, tab, query }) {
       case "activity": view = activityTab(domain, pickWorker); break;
       case "visits": view = visitsTab(domain); break;
       case "network": view = networkTab(domain); break;
+      case "singularity": view = singularityTab(domain); break;
       case "cache": view = cacheTab(domain); break;
       // Each in a tab of its own: on the overview they made a page that
       // had to be scrolled past to find anything else.

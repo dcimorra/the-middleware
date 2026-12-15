@@ -774,7 +774,7 @@ func (m *Manager) scan() map[string]askState {
 		if fsx.ReadJSON(f, &c) == nil {
 			sm := summarize("", c)
 			a.title, a.origin, a.turns, a.updated = sm.Title, sm.Origin, sm.Turns, sm.Updated
-			a.asking = c.Origin != OriginSite && len(c.Turns) > 0 && len(c.Turns[len(c.Turns)-1].Questions) > 0
+			a.asking = c.Origin != OriginSite && c.Origin != OriginSingularity && len(c.Turns) > 0 && len(c.Turns[len(c.Turns)-1].Questions) > 0
 			a.sites = c.Sites
 			a.pinned, a.kept = c.Pinned, kept(c)
 		}
@@ -866,7 +866,7 @@ func (m *Manager) Recent(limit int) []RecentChat {
 		r, busy := m.running[name]
 		// One at work is listed whoever opened it, as the bar always did:
 		// a turn of the site's code costs and holds a slot like any other.
-		if !busy && (a.origin == OriginSite || (a.turns == 0 && !a.pinned)) {
+		if !busy && (a.origin == OriginSite || a.origin == OriginSingularity || (a.turns == 0 && !a.pinned)) {
 			continue
 		}
 		domain, id := split(name)

@@ -369,6 +369,8 @@ func TestNextLines(t *testing.T) {
 		"**Next:** 3h — quiet":     3 * time.Hour,
 		"next: 1h30m":              90 * time.Minute,
 		"Next: 90":                 90 * time.Minute,
+		"Next: 3d, the visits":     72 * time.Hour,
+		"Next: 1d12h":              36 * time.Hour,
 		"Next: soon":               0,
 		"no line":                  0,
 		"Next: 2h\nmore\nNext: 5h": 5 * time.Hour,

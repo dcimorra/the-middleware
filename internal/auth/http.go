@@ -44,6 +44,10 @@ type Caller struct {
 	// manifests, `guests`), true where it may write: their GuestScopes
 	// are in Scopes too. The API fills it, since it knows the manifests.
 	Hosts map[string]bool
+	// Singular says Turn's turn is the agent its site was handed to whole
+	// (internal/singularity): SingularityScopes for the site and its own
+	// test copies are in Scopes too. The API fills it.
+	Singular bool
 	// Autopilot is a socket request made from a turn of the house's
 	// autonomous agent; its Scopes are then AutopilotScopes().
 	Autopilot bool

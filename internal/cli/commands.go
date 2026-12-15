@@ -32,7 +32,7 @@ const Usage = `  setup        print a one-time code to create the operator in th
                (--domain panel.example.com [--door ports|tunnel]: the panel's name and door)
                (--password: set the password from the terminal instead)
                (--reset: with an operator already set, a code to set a new one)
-  site         list | show | add | rm | restart | stop | start | hold | unhold | logs | deploy | tasks | backups | security | visits | network
+  site         list | show | add | rm | restart | stop | start | hold | unhold | logs | deploy | tasks | backups | security | visits | network | webvitals | uptime | canary
   site tasks <domain> [list | save <name> <file|-> | rm <name> | run <name> | stop <name> | log <name>]
                the tasks that run in that site's folder, through the API (what a site's agent may manage)
   site backups <domain> [list | run <name> | restore <name> <copy> | download <name> <copy> [file] | rm <name> <copy> | log <name>]
@@ -45,6 +45,9 @@ const Usage = `  setup        print a one-time code to create the operator in th
                the network's autonomous agent: its switch, the kill switch, where it runs, what it did
   crew         list | status | journal | on | off | stop | wake | request | requests | answer | vault
                the operator's own autonomous agents, made in the panel (Agents)
+  singularity  list | status | journal | goal <domain> - | on | off | stop | wake | forget
+               a site handed whole to an agent: you write the goal, it decides the rest
+               by itself until it says the goal is met
   events       recent events (-f to follow)
   system       version, uptime, load, memory, disk
   token        add | list | rm — API tokens for scripts
@@ -98,6 +101,8 @@ func (e *Env) Run(name string, args []string) error {
 		return e.autopilot(args)
 	case "crew":
 		return e.crew(args)
+	case "singularity":
+		return e.singularity(args)
 	case "chat":
 		return e.chat(args)
 	}
@@ -314,6 +319,11 @@ const siteUsage = `usage: middleware site <command> [flags]
   network [<domain>] [--days 7]
                               bytes in and out: the rate now, today, the month, day by day,
                               and the site's budget; without a domain, every site's
+  webvitals <domain>          how its pages feel in its visitors' browsers, as JSON
+  uptime <domain>             its availability minute by minute and its outages, as JSON
+  canary <domain> [promote | rollback]
+                              the canary of a new generation (run.canary): both sides'
+                              numbers, as JSON, or decide it now
 `
 
 func (e *Env) site(args []string) error {
@@ -720,6 +730,16 @@ func (e *Env) site(args []string) error {
 		return e.siteVisits(c, cl, domain, *days)
 	case "network", "net":
 		return e.siteNetwork(c, cl, domain, *days)
+	case "webvitals", "uptime":
+		if err := need(); err != nil {
+			return err
+		}
+		return e.siteRead(cl, domain, sub)
+	case "canary":
+		if err := need(); err != nil {
+			return err
+		}
+		return e.siteCanary(c, cl, domain, pos[1:])
 	case "backups", "backup":
 		if err := need(); err != nil {
 			return err

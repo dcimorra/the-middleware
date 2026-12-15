@@ -64,6 +64,8 @@ in the API ([api.md](api.md)) and the panel.
 | `site staging <domain> [status \| create [--name n] [--publish] [--door d] \| promote \| undo \| refresh]` | test copies ([manifest.md](manifest.md#staging-test-copies)): what the site has (`status`), a copy of it with its data behind a password printed once (`create`, default `staging.<domain>`), the copy's code put into its production with production's data kept (`promote`, run on the copy), the last promotion put back (`undo`, on production), production copied into the copy again (`refresh`). Owner only |
 | `site network [<domain>] [--days 7]` | what a site moves over the network: the rate in and out now, today, this month (and the part that came by its public ports), day by day, its budget and state; with no domain, every site of the node, the heaviest of the month first (`--json` prints the API's answer) |
 | `site visits <domain> [--days 7]` | people and pages by day, the top pages, links in, countries and devices: the panel's Visits tab in a few lines (`--json` prints the API's answer) |
+| `site webvitals <domain>` / `site uptime <domain>` | how its pages feel in its visitors' browsers, and its availability minute by minute with its outages: the API's answers as JSON (`GET /sites/{domain}/webvitals`, `/uptime`), what an agent reads where a person has a tab |
+| `site canary <domain> [promote \| rollback]` | the canary of a new generation ([manifest.md](manifest.md#canary-deploys-runcanary)): both sides' requests and errors as JSON, or decide it now |
 
 ## Everything else
 
@@ -94,6 +96,10 @@ in the API ([api.md](api.md)) and the panel.
 | `autopilot ask <domain> -` / `autopilot publish <domain>` | the agent's own: hand work to a site's conversation (the message on stdin), say one of its sites is finished |
 | `autopilot propose <domain\|house> --title T -` | the agent's own: propose a change it may not make (the text on stdin); the operator sends it to be fixed or dismisses it |
 | `autopilot proposals [<id>]` / `autopilot proposals send\|dismiss <id> [--note N]` | its proposals and what was decided (an id prints its text); the operator sends one to be fixed in their name, or dismisses it |
+| `singularity list` / `status <domain>` / `journal <domain> [--limit n]` | a site handed whole to an agent ([singularity.md](singularity.md)): which sites have a goal and where each stands; one site's goal, switch, last turn and report; what its agent did, wake by wake, with the commands it ran and the files it edited |
+| `singularity goal <domain> [--provider p] [--model m] -` | write the goal its agent works toward, read from stdin; a changed goal starts the mission again |
+| `singularity on` / `off` / `stop` / `wake` / `forget <domain>` | hand the site over (its agent looks at once), take it back (a turn at work finishes), stop it now (off after a restart too), have it look, or remove the goal, journal and state |
+| `singularity done <domain> -` / `singularity give-up <domain> -` | the agent's own, from its running session only: say the goal is met, or that it cannot be, with the report on stdin; the operator is pushed it |
 | `agents [--json]` | the providers, whether each can run, and the capacity: how many turns run of the cap, per provider, and which conversations hold them (`GET /agents`) |
 | `chat [--model m] <domain> <text…>` / `chat middleware <text…>` | a turn with the site's agent; progress is printed from the event stream |
 | `skill install [dir]` | write the skill the conversations run with (embedded in the binary, installed into every conversation's HOME before each turn) to `<root>/.claude/skills/middleware/`, or to `dir`, so Claude Code run by hand on the server loads it too. Needs no running process |

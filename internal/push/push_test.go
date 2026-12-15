@@ -199,6 +199,18 @@ func TestOnlyTheListedEventsArePushed(t *testing.T) {
 	if m, ok := For(events.Event{Type: "autopilot.ready", Subject: "a.example"}); !ok || m.URL != "/#/agents/network" {
 		t.Errorf("a finished site waiting: %+v %v", m, ok)
 	}
+	// A site handed whole to its agent: its turns, which may go on for
+	// months, never push; the one word it has for the operator does, and
+	// to every device whatever it chose to hear of.
+	if _, ok := For(events.Event{Type: "agent.done", Subject: "a.example#12ab", Data: map[string]any{"origin": "singularity"}}); ok {
+		t.Error("a turn of a site's own agent was pushed")
+	}
+	if m, ok := For(events.Event{Type: "singularity.done", Subject: "a.example", Data: map[string]any{"summary": "A thousand visits a day."}}); !ok || m.Kind != KindCritical || m.Title != "a.example: the goal is met" || m.Body != "A thousand visits a day." || m.URL != "/#/sites/a.example/singularity" {
+		t.Errorf("a goal met: %+v %v", m, ok)
+	}
+	if m, ok := For(events.Event{Type: "singularity.gave_up", Subject: "a.example", Message: "its agent says the goal cannot be met"}); !ok || m.Title != "a.example: the goal cannot be met" {
+		t.Errorf("a goal given up: %+v %v", m, ok)
+	}
 	m, ok := For(events.Event{Type: "agent.done", Subject: "a.example#12ab", Data: map[string]any{"origin": "panel", "text": "Done.\nMore"}})
 	if !ok || m.Body != "Done." || m.URL != "/#/sites/a.example/chat?c=12ab" {
 		t.Errorf("a panel turn: %+v %v", m, ok)

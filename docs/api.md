@@ -476,6 +476,38 @@ Autonomous agents the operator creates (`internal/crew`, [crew.md](crew.md)), ea
 | POST | `/crew/{agent}/chats/{id}/files` | as above |
 | DELETE | `/crew/{agent}/chats/{id}/files/{file}` | as above |
 
+## Singularity
+
+A site handed whole to an agent (`internal/singularity`,
+[singularity.md](singularity.md)): the operator writes a goal and switches
+it on, and the agent decides everything else about that site by itself
+until it says the goal is met. Its sessions are conversations of the site
+(`<domain>#<hex>`, origin `singularity`), with the site's own jail and
+socket scopes, plus the routes marked *agent* below, the site's visits,
+web vitals, uptime, network, test copies and canary, for the site and the
+test copies that are its own (`auth.SingularityScopes`, never a token's).
+The goal, the switch and the stop refuse every caller but the operator;
+the two that end a mission refuse every caller but the agent's own
+running session.
+
+| Method | Path | |
+|---|---|---|
+| GET | `/singularity` | → `[{mission, state, running, quota}]`: every site with a goal written on this node |
+| GET | `/sites/{domain}/singularity` | *agent too* → `{exists, mission: {domain, goal, enabled, provider, model, min_minutes, max_minutes, quota_percent, copies, created, status, report, ended}, state: {session, turn, last_wake, next_wake, next_reason, skipped, last_result, turns}, running, quota, notebook}`; `exists: false` with the defaults when no goal was written. `status` is empty while it works, `done` or `gave_up` |
+| PUT | `/sites/{domain}/singularity` | body: `{goal, provider?, model?, min_minutes?, max_minutes?, quota_percent?}` → the status. A changed goal clears `status` and `report`: it works again |
+| DELETE | `/sites/{domain}/singularity` | its turn cut, its goal, journal and state gone → `{deleted}` |
+| POST | `/sites/{domain}/singularity/on` | hand the site over: it looks at once → the status. The test copies the site has now become its own |
+| POST | `/sites/{domain}/singularity/off` | take it back; a turn at work finishes → the status |
+| POST | `/sites/{domain}/singularity/stop` | off, and its turn cut now → the status |
+| POST | `/sites/{domain}/singularity/wake` | have it look on its next pass → the status |
+| GET | `/sites/{domain}/singularity/journal` | *agent too* → `[{at, kind, message, turn_id?, commands?, next?}]`, oldest first; `?limit=` (200). `commands` are the shell commands a turn ran and, as `edit <path>`, the files it wrote |
+| POST | `/sites/{domain}/singularity/done` | *agent only* body: `{report}` → the mission: the goal is met. Pushed to the operator (`singularity.done`) |
+| POST | `/sites/{domain}/singularity/give-up` | *agent only* body: `{report}` → the mission: the goal cannot be met. Pushed too (`singularity.gave_up`) |
+
+While a site's mission is on, the network's agent is refused every route
+of that site and the automatic repairs leave it alone: an error on the
+site wakes its own agent early instead.
+
 ## Push notifications
 
 Web push (VAPID, aes128gcm) to the operator's devices. What is pushed is a
