@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -341,6 +342,108 @@ func TestFilesStayInsideTheSiteFolder(t *testing.T) {
 	resp, _ = f.call("GET", "/api/v1/sites/a.test/file", nil)
 	if resp.StatusCode != 400 {
 		t.Fatalf("no path: %d", resp.StatusCode)
+	}
+}
+
+func TestFilesAreUploadedDownloadedAndDeletedInsideTheSiteFolder(t *testing.T) {
+	f := newFixture(t).withToken()
+	f.call("POST", "/api/v1/sites", map[string]any{"domain": "a.test", "template": "static"})
+	site := filepath.Join(f.root, "sites", "a.test")
+	os.WriteFile(filepath.Join(f.root, "outside.txt"), []byte("secret"), 0o644)
+	os.MkdirAll(filepath.Join(f.root, "outdir"), 0o755)
+	os.WriteFile(filepath.Join(f.root, "outdir", "keep.txt"), []byte("keep"), 0o644)
+	os.Symlink(filepath.Join(f.root, "outdir"), filepath.Join(site, "linkdir"))
+
+	// A folder, and one inside a folder that is not there yet.
+	if resp, body := f.call("POST", "/api/v1/sites/a.test/dirs?path=media/2026", nil); resp.StatusCode != 200 {
+		t.Fatalf("mkdir: %d %v", resp.StatusCode, body)
+	}
+	if resp, _ := f.call("POST", "/api/v1/sites/a.test/dirs?path=media", nil); resp.StatusCode != 409 {
+		t.Fatalf("mkdir over an existing one: %d", resp.StatusCode)
+	}
+
+	// Sent in three pieces, as the panel does past 32 MB: the name only
+	// shows up with the last.
+	whole := strings.Repeat("0123456789", 1000)
+	pieces := []string{whole[:3000], whole[3000:7000], whole[7000:]}
+	off := 0
+	for i, piece := range pieces {
+		q := "path=media/2026/big.bin&offset=" + strconv.Itoa(off)
+		if i == len(pieces)-1 {
+			q += "&done=1"
+		}
+		resp, body := f.call("POST", "/api/v1/sites/a.test/upload?"+q, piece)
+		if resp.StatusCode != 200 {
+			t.Fatalf("piece %d: %d %v", i, resp.StatusCode, body)
+		}
+		off += len(piece)
+		if _, err := os.Stat(filepath.Join(site, "media/2026/big.bin")); (err == nil) != (i == len(pieces)-1) {
+			t.Fatalf("after piece %d the file exists: %v", i, err == nil)
+		}
+	}
+	if data, _ := os.ReadFile(filepath.Join(site, "media/2026/big.bin")); string(data) != whole {
+		t.Fatalf("uploaded file: %d bytes", len(data))
+	}
+	if left, _ := filepath.Glob(filepath.Join(site, "media/2026/.~*")); len(left) != 0 {
+		t.Fatalf("pieces left behind: %v", left)
+	}
+	// A piece that does not follow the last is refused, not appended.
+	f.call("POST", "/api/v1/sites/a.test/upload?path=x.bin&offset=0", "abc")
+	if resp, _ := f.call("POST", "/api/v1/sites/a.test/upload?path=x.bin&offset=10&done=1", "def"); resp.StatusCode != 409 {
+		t.Fatalf("gap: %d", resp.StatusCode)
+	}
+
+	// Downloaded whatever its size, with its name and its length.
+	resp, body := f.call("GET", "/api/v1/sites/a.test/file?download=1&path=media/2026/big.bin", nil)
+	if resp.StatusCode != 200 || text(body) != whole || resp.Header.Get("Content-Length") != strconv.Itoa(len(whole)) ||
+		!strings.Contains(resp.Header.Get("Content-Disposition"), `filename="big.bin"`) {
+		t.Fatalf("download: %d %d %v", resp.StatusCode, len(text(body)), resp.Header)
+	}
+	resp, body = f.call("GET", "/api/v1/sites/a.test/download.zip?path=media", nil)
+	if resp.StatusCode != 200 || !strings.Contains(resp.Header.Get("Content-Disposition"), `filename="media.zip"`) || !strings.Contains(text(body), "2026/big.bin") {
+		t.Fatalf("folder zip: %d %v", resp.StatusCode, resp.Header)
+	}
+
+	// Nothing of this leaves the folder, nor takes the site's own
+	// manifest or the folder itself.
+	for _, c := range []struct{ method, path string }{
+		{"POST", "/api/v1/sites/a.test/upload?path=../outside.txt&done=1"},
+		{"POST", "/api/v1/sites/a.test/upload?path=linkdir/keep.txt&done=1"},
+		{"POST", "/api/v1/sites/a.test/upload?path=site.json&done=1"},
+		{"POST", "/api/v1/sites/a.test/dirs?path=media/../../evil"},
+		{"DELETE", "/api/v1/sites/a.test/file?path=../outside.txt"},
+		{"DELETE", "/api/v1/sites/a.test/file?path=linkdir/keep.txt"},
+		{"DELETE", "/api/v1/sites/a.test/file?path=/"},
+		{"DELETE", "/api/v1/sites/a.test/file?path=site.json"},
+		{"GET", "/api/v1/sites/a.test/file?download=1&path=../outside.txt"},
+		{"GET", "/api/v1/sites/a.test/download.zip?path=linkdir"},
+	} {
+		if resp, body := f.call(c.method, c.path, "pwned"); resp.StatusCode != 403 {
+			t.Fatalf("%s %s: %d %v", c.method, c.path, resp.StatusCode, body)
+		}
+	}
+	if data, _ := os.ReadFile(filepath.Join(f.root, "outside.txt")); string(data) != "secret" {
+		t.Fatal("the outside file was changed")
+	}
+	if _, err := os.Stat(filepath.Join(site, "site.json")); err != nil {
+		t.Fatal("the manifest went away")
+	}
+
+	// A link is deleted as a link: what it points at stays.
+	if resp, body := f.call("DELETE", "/api/v1/sites/a.test/file?path=linkdir", nil); resp.StatusCode != 200 {
+		t.Fatalf("delete link: %d %v", resp.StatusCode, body)
+	}
+	if _, err := os.Stat(filepath.Join(f.root, "outdir", "keep.txt")); err != nil {
+		t.Fatal("deleting the link deleted what it points at")
+	}
+	if resp, body := f.call("DELETE", "/api/v1/sites/a.test/file?path=media", nil); resp.StatusCode != 200 {
+		t.Fatalf("delete folder: %d %v", resp.StatusCode, body)
+	}
+	if _, err := os.Stat(filepath.Join(site, "media")); !os.IsNotExist(err) {
+		t.Fatalf("folder still there: %v", err)
+	}
+	if resp, _ := f.call("DELETE", "/api/v1/sites/a.test/file?path=media", nil); resp.StatusCode != 404 {
+		t.Fatalf("delete what is gone: %d", resp.StatusCode)
 	}
 }
 
