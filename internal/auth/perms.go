@@ -114,6 +114,9 @@ var permRoutes = map[string][]string{
 		"DELETE " + siteBase + "/guests/{guest}",
 		"POST " + siteBase + "/manifest/history/{id}/restore",
 		"PUT " + siteBase + "/file",
+		"DELETE " + siteBase + "/file",
+		"POST " + siteBase + "/dirs",
+		"POST " + siteBase + "/upload",
 		"POST " + siteBase + "/deploy",
 		"POST " + siteBase + "/exec",
 		// The database browser: what the site keeps, read where it is.

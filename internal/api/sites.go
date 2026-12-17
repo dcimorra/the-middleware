@@ -8,7 +8,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
+	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -56,14 +59,17 @@ func (s *Server) registerSites() {
 	s.Handle("POST", p+"/{domain}/hold", "Put the site behind the holding page, or take it out", s.sitesHold)
 	s.Handle("GET", p+"/{domain}/logs", "The site's or a worker's log as text; ?follow=1 streams", s.sitesLogs)
 	s.Handle("GET", p+"/{domain}/files", "List a folder inside the site", s.sitesFiles)
-	s.Handle("GET", p+"/{domain}/file", "Read a file inside the site", s.sitesReadFile)
+	s.Handle("GET", p+"/{domain}/file", "Read a file inside the site (?path=; up to 16 MB, or any size with ?download=1, which also names it for saving)", s.sitesReadFile)
 	s.Handle("PUT", p+"/{domain}/file", "Write a file inside the site (raw body)", s.sitesWriteFile)
+	s.Handle("DELETE", p+"/{domain}/file", "Delete a file or a folder with everything in it (?path=); never the site folder or its manifest", s.sitesRemoveFile)
+	s.Handle("POST", p+"/{domain}/dirs", "Create a folder inside the site (?path=), and the ones above it that are missing", s.sitesMkdir)
+	s.Handle("POST", p+"/{domain}/upload", "Send a file into the site (raw body, ?path= where it goes, 8 GB at most): in pieces, each with ?offset= the bytes already sent (0 starts it anew) and ?done=1 on the last, since a tunnel refuses a request over 100 MB. The file takes its name only when the last piece is in", s.sitesUpload)
 	s.Handle("POST", p+"/{domain}/deploy", "Run deploy.github.build and write the pointer", s.sitesDeploy)
 	s.Handle("GET", p+"/{domain}/env", "The environment the instance is born with, secrets masked", s.sitesEnv)
 	s.Handle("POST", p+"/{domain}/names/{name}/main", "Make one of the site's names its main one: the site is renamed to it, the old name stays as an alias, nothing is unpublished", s.sitesSetMain)
 	s.Handle("DELETE", p+"/{domain}/names/{name}", "Take a name away from the site (an alias, or a service's domains on that host); never its main name", s.sitesRemoveName)
 	s.Handle("POST", p+"/{domain}/rename", "Rename a site (body: to): folder, HOME, logs, conversations and cost move with it; published names follow", s.sitesRename)
-	s.Handle("GET", p+"/{domain}/download.zip", "The site folder as a zip, without what an install or a build gives back (?all=1 for everything)", s.sitesDownload)
+	s.Handle("GET", p+"/{domain}/download.zip", "The site folder as a zip, without what an install or a build gives back (?all=1 for everything; ?path= one folder of it)", s.sitesDownload)
 	s.Handle("GET", Prefix+"/archive", "Archived sites, newest first", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		m, err := s.sitesManager()
 		if err != nil {
@@ -761,6 +767,21 @@ func (s *Server) sitesReadFile(w http.ResponseWriter, r *http.Request) (any, err
 	if p == "" {
 		return nil, Errorf(http.StatusBadRequest, "path: required")
 	}
+	if isTrue(r.URL.Query().Get("download")) {
+		f, st, err := m.OpenFile(domain, p)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		// Same as below, never rendered; ServeContent gives the length
+		// and ranges, so a phone shows progress and a cut download
+		// resumes.
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Disposition", attachment(st.Name()))
+		http.ServeContent(w, r, "", st.ModTime(), f)
+		return Handled, nil
+	}
 	data, err := m.ReadFile(domain, p)
 	if err != nil {
 		return nil, err
@@ -806,6 +827,87 @@ func (s *Server) sitesWriteFile(w http.ResponseWriter, r *http.Request) (any, er
 		s.ownerWrote(r, domain)
 	}
 	return OK, nil
+}
+
+func (s *Server) sitesRemoveFile(w http.ResponseWriter, r *http.Request) (any, error) {
+	m, err := s.sitesManager()
+	if err != nil {
+		return nil, err
+	}
+	domain, err := domainOf(r)
+	if err != nil {
+		return nil, err
+	}
+	p := r.URL.Query().Get("path")
+	if p == "" {
+		return nil, Errorf(http.StatusBadRequest, "path: required")
+	}
+	if err := m.Remove(domain, p); err != nil {
+		return nil, err
+	}
+	return OK, nil
+}
+
+func (s *Server) sitesMkdir(w http.ResponseWriter, r *http.Request) (any, error) {
+	m, err := s.sitesManager()
+	if err != nil {
+		return nil, err
+	}
+	domain, err := domainOf(r)
+	if err != nil {
+		return nil, err
+	}
+	p := r.URL.Query().Get("path")
+	if p == "" {
+		return nil, Errorf(http.StatusBadRequest, "path: required")
+	}
+	if err := m.Mkdir(domain, p); err != nil {
+		return nil, err
+	}
+	return OK, nil
+}
+
+func (s *Server) sitesUpload(w http.ResponseWriter, r *http.Request) (any, error) {
+	m, err := s.sitesManager()
+	if err != nil {
+		return nil, err
+	}
+	domain, err := domainOf(r)
+	if err != nil {
+		return nil, err
+	}
+	q := r.URL.Query()
+	p := q.Get("path")
+	if p == "" {
+		return nil, Errorf(http.StatusBadRequest, "path: required")
+	}
+	var offset int64
+	if v := q.Get("offset"); v != "" {
+		if offset, err = strconv.ParseInt(v, 10, 64); err != nil {
+			return nil, Errorf(http.StatusBadRequest, "offset: %v", err)
+		}
+	}
+	up, err := m.Upload(domain, p, offset, http.MaxBytesReader(w, r.Body, sites.MaxUpload+1), isTrue(q.Get("done")))
+	if errors.Is(err, sites.ErrBadOffset) {
+		return nil, Errorf(http.StatusConflict, "%v", err)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return up, nil
+}
+
+// attachment is a Content-Disposition that saves the file under its own
+// name: the plain filename for old clients, with what is not ASCII or
+// would break the quotes replaced, and filename* with the real one.
+func attachment(name string) string {
+	plain := strings.Map(func(r rune) rune {
+		if r < 0x20 || r > 0x7e || r == '"' || r == '\\' {
+			return '_'
+		}
+		return r
+	}, name)
+	return `attachment; filename="` + plain + `"; filename*=UTF-8''` + url.PathEscape(name)
 }
 
 func (s *Server) sitesDeploy(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -970,8 +1072,18 @@ func (s *Server) sitesDownload(w http.ResponseWriter, r *http.Request) (any, err
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return nil, Errorf(http.StatusNotFound, "%s: no such site", domain)
 	}
+	name := domain
+	if sub := r.URL.Query().Get("path"); sub != "" && path.Clean("/"+sub) != "/" {
+		if dir, err = m.Resolve(domain, sub); err != nil {
+			return nil, err
+		}
+		if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+			return nil, Errorf(http.StatusBadRequest, "%s: not a folder", sub)
+		}
+		name = filepath.Base(dir)
+	}
 	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+domain+`.zip"`)
+	w.Header().Set("Content-Disposition", attachment(name+".zip"))
 	// Streamed: a site can be gigabytes, and the zip is written as it is
 	// read. An error halfway can only cut the stream, which the client
 	// sees as a broken download rather than a wrong one.

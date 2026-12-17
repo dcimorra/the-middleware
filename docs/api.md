@@ -176,8 +176,11 @@ A site object:
 | POST | `/sites/{domain}/services/{name}/hold` | `{enabled, title?, message?}` → `site`; `services.<name>.hold`, the holding page on that service's names |
 | GET | `/sites/{domain}/logs` | `?lines=200&worker=name` (or `&service=name`, with `&build=1` for its image build) → `text/plain`; `?follow=1` streams |
 | GET | `/sites/{domain}/files` | `?path=/` → `[{name, dir, size, mtime}]` (inside the folder only) |
-| GET | `/sites/{domain}/file` | `?path=…` → raw content |
+| GET | `/sites/{domain}/file` | `?path=…` → raw content (16 MB at most); `&download=1` any size, with `Content-Disposition: attachment`, length and ranges |
 | PUT | `/sites/{domain}/file` | `?path=…`, raw body → `{ok}` |
+| DELETE | `/sites/{domain}/file` | `?path=…` → `{ok}`; a file, or a folder with everything in it. A link is removed as a link. Never the site folder or its `site.json` (403). Permission `code` |
+| POST | `/sites/{domain}/dirs` | `?path=…` → `{ok}`; a folder and the missing ones above it (409 if the name is taken). Permission `code` |
+| POST | `/sites/{domain}/upload` | `?path=…&offset=N&done=1`, raw body → `{name, size, mtime?}`; a file of up to 8 GB in pieces (a tunnel refuses a request over 100 MB): `offset` is the bytes already sent (0 starts anew; a piece that does not start where the upload ends is 409), `done=1` on the last. The bytes go to a hidden `.~<name>.upload` beside the target and take its name in one rename when the last piece is in. Not the root `site.json`. Permission `code` |
 | GET | `/sites/{domain}/specs` | the project's OpenSpec folder → `{enabled, initialized, changes: [{id, title, why, done, total, files, updated}], archived: [{id, date, path}], specs: [{path, capability, title, requirements}]}` |
 | POST | `/sites/{domain}/specs/init` | `openspec init` in the folder (409 with the module off; refused for a site that serves its whole folder) → `{ok, output}` |
 | POST | `/sites/{domain}/deploy` | → `{ok, build}` (runs `deploy.github.build`, writes the pointer); `{ok, via: "github"}` when the github module is enabled and the manifest has `deploy.github`: the module's runner fetches the repository first and answers at once, progress on `/events/stream` as `deploy.*` |
@@ -200,7 +203,7 @@ A site object:
 | GET | `/sites/{domain}/export/send` | → `{node, name?, step, done, error?, import?, bytes, started}`: the last sending since this node started; `step` is `pack` (packing and sending), `start` or `done`; `import` is the import's id on that node, whose `GET /imports/{id}` says how it goes from there. Owner only |
 | POST | `/sites/{domain}/names/{name}/main` | → site; makes one of the site's names its main one: the site is renamed to it as with `rename`, and the old name stays as an alias (for a site with services it is still in its service's domains, and the new one must be a service's domain with no path). Nothing is unpublished: the published names change owner, not place. Owner only |
 | DELETE | `/sites/{domain}/names/{name}` | → site; takes a name away: an alias, or every domain of the site's services on that host, and its `force_https` line. The main name is refused, a `www.` that follows its apex too (that is `www: false`), and so is a service's last name. The publisher takes the name down on its next pass. Owner only |
-| GET | `/sites/{domain}/download.zip` | the folder as a streamed zip without what an install or a build gives back (`node_modules`, builds, caches); `?all=1` for everything |
+| GET | `/sites/{domain}/download.zip` | the folder as a streamed zip without what an install or a build gives back (`node_modules`, builds, caches); `?all=1` for everything; `?path=` one folder of it, named after that folder |
 | GET | `/sites/{domain}/shot.png` | the site's picture, taken through a door that skips its password; 404 until there is one. Asking keeps pictures renewing for an hour |
 | POST | `/sites/{domain}/shot` | take it now, whatever state the site is in; 501 without a headless Chromium |
 | GET | `/archive` | archived sites, newest first → `[{name, domain, at, bytes}]` |
