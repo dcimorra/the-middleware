@@ -218,6 +218,10 @@ type Summary struct {
 	Running bool      `json:"running"`
 	// Sites are the other sites it works on (multisite.go).
 	Sites []string `json:"sites,omitempty"`
+	// Remote are the sites of other nodes it works on, and Partner the
+	// conversation of another node a companion works for (remote.go).
+	Remote  []RemoteSites `json:"remote,omitempty"`
+	Partner *Partner      `json:"partner,omitempty"`
 	// Pinned is a favourite; Cleared, when it was last emptied.
 	Pinned  bool      `json:"pinned,omitempty"`
 	Cleared time.Time `json:"cleared,omitzero"`
@@ -238,7 +242,7 @@ func (m *Manager) summaryOf(name string, c Conversation) Summary {
 // takes the manager's lock: scan reads files under its own.
 func summarize(name string, c Conversation) Summary {
 	_, id := split(name)
-	sm := Summary{Name: name, ID: id, Origin: c.Origin, Title: c.Title, Tools: c.Tools, Created: c.Created, Updated: c.Created, Turns: len(c.Turns), Hidden: c.Hidden, Sites: c.Sites, Pinned: c.Pinned, Cleared: c.Cleared}
+	sm := Summary{Name: name, ID: id, Origin: c.Origin, Title: c.Title, Tools: c.Tools, Created: c.Created, Updated: c.Created, Turns: len(c.Turns), Hidden: c.Hidden, Sites: c.Sites, Remote: c.Remote, Partner: c.Partner, Pinned: c.Pinned, Cleared: c.Cleared}
 	if sm.Origin == "" {
 		sm.Origin = OriginPanel
 	}
@@ -262,6 +266,9 @@ type CreateOptions struct {
 	// Sites are the other sites of this node a panel conversation works
 	// on (multisite.go); refused for any other origin.
 	Sites []string
+	// Partner makes it the companion, on this node, of a conversation of
+	// another node that works on its sites (remote.go).
+	Partner *Partner
 	// Max is how many conversations of this origin the site may keep; a
 	// loop that opens one per visit fills the disk with folders nobody
 	// reads. 0 is no limit.
@@ -288,7 +295,7 @@ func (m *Manager) Create(domain string, o CreateOptions) (string, error) {
 		}
 	}
 	var sites []string
-	if len(o.Sites) > 0 {
+	if len(o.Sites) > 0 || o.Partner != nil {
 		if (o.Origin != "" && o.Origin != OriginPanel) || IsHouse(domain) || IsCrew(domain) {
 			return "", fmt.Errorf("%w: only a site's conversations from the panel work on several sites", ErrSites)
 		}
@@ -298,7 +305,7 @@ func (m *Manager) Create(domain string, o CreateOptions) (string, error) {
 		}
 	}
 	id := newID()
-	c := Conversation{Domain: domain, ID: id, Origin: o.Origin, Title: o.Title, System: o.System, Tools: Level(o.Tools).Name, Model: o.Model, Provider: o.Provider, Hidden: o.Hidden, Sites: sites, Created: time.Now(), Turns: []Turn{}}
+	c := Conversation{Domain: domain, ID: id, Origin: o.Origin, Title: o.Title, System: o.System, Tools: Level(o.Tools).Name, Model: o.Model, Provider: o.Provider, Hidden: o.Hidden, Sites: sites, Partner: o.Partner, Created: time.Now(), Turns: []Turn{}}
 	if err := os.MkdirAll(filepath.Dir(m.file(Name(domain, id))), 0o700); err != nil {
 		return "", err
 	}
@@ -734,6 +741,8 @@ type askState struct {
 	// sites are a conversation's other sites (multisite.go); pinned a
 	// favourite, kept one listed with no message (kept).
 	sites        []string
+	remote       []RemoteSites
+	partner      *Partner
 	pinned, kept bool
 	// What the bar's recent list needs, read with the rest: the origin
 	// (a site's own are not the operator's to come back to), how many
@@ -775,7 +784,7 @@ func (m *Manager) scan() map[string]askState {
 			sm := summarize("", c)
 			a.title, a.origin, a.turns, a.updated = sm.Title, sm.Origin, sm.Turns, sm.Updated
 			a.asking = c.Origin != OriginSite && c.Origin != OriginSingularity && len(c.Turns) > 0 && len(c.Turns[len(c.Turns)-1].Questions) > 0
-			a.sites = c.Sites
+			a.sites, a.remote, a.partner = c.Sites, c.Remote, c.Partner
 			a.pinned, a.kept = c.Pinned, kept(c)
 		}
 		m.asks[f] = a
@@ -976,8 +985,11 @@ func (m *Manager) PurgeAll() (purged, busy int, err error) {
 // lists it.
 type MultiChat struct {
 	RecentChat
-	// Sites are the other sites it works on, beside Domain.
-	Sites []string `json:"sites"`
+	// Sites are the other sites it works on, beside Domain; Remote and
+	// Partner as in Summary.
+	Sites   []string      `json:"sites"`
+	Remote  []RemoteSites `json:"remote,omitempty"`
+	Partner *Partner      `json:"partner,omitempty"`
 }
 
 // Multi is every conversation of several sites of this node, the last
@@ -987,7 +999,7 @@ func (m *Manager) Multi() []MultiChat {
 	out := []MultiChat{}
 	m.mu.Lock()
 	for name, a := range all {
-		if len(a.sites) == 0 || a.origin == OriginSite {
+		if (len(a.sites) == 0 && len(a.remote) == 0 && a.partner == nil) || a.origin == OriginSite {
 			continue
 		}
 		r, busy := m.running[name]
@@ -995,7 +1007,7 @@ func (m *Manager) Multi() []MultiChat {
 			continue
 		}
 		domain, id := split(name)
-		c := MultiChat{RecentChat: RecentChat{WaitingChat: WaitingChat{Name: name, Domain: domain, ID: id, Title: a.title, Updated: a.updated}, Turns: a.turns, Running: busy, Asking: a.asking && !busy, Pinned: a.pinned}, Sites: append([]string(nil), a.sites...)}
+		c := MultiChat{RecentChat: RecentChat{WaitingChat: WaitingChat{Name: name, Domain: domain, ID: id, Title: a.title, Updated: a.updated}, Turns: a.turns, Running: busy, Asking: a.asking && !busy, Pinned: a.pinned}, Sites: append([]string{}, a.sites...), Remote: a.remote, Partner: a.partner}
 		if busy && r.started.After(c.Updated) {
 			c.Updated = r.started
 		}

@@ -2857,3 +2857,16 @@ button.site-chip.add:hover, button.site-chip.add:focus-visible { border-color: v
 /* An export being uploaded or imported: the bar under its step. */
 .import-progress { height: 10px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
 .import-progress > span { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--accent-strong)); transition: width .25s linear; }
+
+/* Sites of other nodes in a conversation of several: the chip names its
+   node; a companion names the conversation it works for. */
+.multi-picks.by-node .multi-node { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; margin-top: 6px; padding: 4px 0 2px; border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 600; color: var(--text-2); text-transform: none; }
+.multi-picks.by-node .multi-node:first-child { margin-top: 0; }
+.multi-picks.by-node .multi-node .ico { color: var(--accent); }
+.multi-node-note { grid-column: 1 / -1; display: flex; align-items: center; gap: 4px; margin: 2px 0; }
+button.site-chip { font: inherit; font-size: 12px; cursor: pointer; }
+.site-chip.remote { gap: 6px; padding-right: 4px; }
+.site-chip.remote .chip-node { display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); font-size: 11px; line-height: 16px; color: var(--text-3, var(--text-2)); }
+button.site-chip.remote:hover, button.site-chip.partner:hover { border-color: var(--border-strong); color: var(--text); }
+.site-chip.partner { gap: 4px; border-style: dashed; }
+.site-chip.partner .ico, .site-chip.remote .chip-node .ico { color: var(--accent); }

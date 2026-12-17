@@ -196,6 +196,11 @@ var ownerOnly = []string{
 	"POST " + siteBase + "/move",
 	"GET " + siteBase + "/claude-api",
 	"POST " + siteBase + "/claude-api",
+	// A conversation's companions are on the other nodes, which a
+	// delegate does not know of; a turn reaches these by its own scope
+	// (chat.remote), not by a grant.
+	"GET " + siteBase + "/chats/{id}/remote/{site}",
+	"POST " + siteBase + "/chats/{id}/remote/{site}",
 	// Its budget on the machine, and the machine's size with it: the
 	// owner's to set (the manifest's limits are locked for a delegate).
 	"GET " + siteBase + "/limits",
