@@ -162,6 +162,14 @@ var scopeRoutes = map[string][]string{
 		"POST /api/v1/sites/{domain}/singularity/done",
 		"POST /api/v1/sites/{domain}/singularity/give-up",
 	},
+	// chat.remote is a conversation handing work to its companions on
+	// other nodes (chat/remote.go) and reading their answers. The route
+	// holds a turn to its own conversation's; a guest or a token that has
+	// it for a site reaches nothing it did not open itself.
+	"chat.remote": {
+		"POST /api/v1/sites/{domain}/chats/{id}/remote/{site}",
+		"GET /api/v1/sites/{domain}/chats/{id}/remote/{site}",
+	},
 	// import is a site arriving from another installation (V1): its
 	// bundle, its last copy, the commit, and seeing whether it came up or
 	// removing it when it did not. Always for one site, and made to
@@ -202,7 +210,7 @@ func Scopes() []string {
 // runs in the folder the agent already writes and deploys. The routes
 // keep it to tasks that run there.
 func TurnScopes(site string) []string {
-	return []string{"read:" + site, "restart:" + site, "deploy:" + site, "exec:" + site, "tasks:" + site, "backups:" + site, "browsers:" + site}
+	return []string{"read:" + site, "restart:" + site, "deploy:" + site, "exec:" + site, "tasks:" + site, "backups:" + site, "browsers:" + site, "chat.remote:" + site}
 }
 
 // GuestScopes are what a site's turn opens, beside TurnScopes for its

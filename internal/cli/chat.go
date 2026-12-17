@@ -29,6 +29,9 @@ import (
 // The turn is the supervisor's now, as the panel's are: same login, same
 // queue, same jail. Ctrl-C stops it, as it did before.
 func (e *Env) chat(args []string) error {
+	if len(args) > 0 && (args[0] == "ask" || args[0] == "wait") {
+		return e.chatRemote(args[0], args[1:])
+	}
 	fs := flag.NewFlagSet("chat", flag.ContinueOnError)
 	var c common
 	c.bind(fs)

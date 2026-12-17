@@ -203,6 +203,12 @@ type Conversation struct {
 	// on beside Domain, chosen by the operator when it was opened (see
 	// multisite.go).
 	Sites []string `json:"sites,omitempty"`
+	// Remote are the sites of other nodes of the network it works on, a
+	// group per node, each through a companion conversation kept there
+	// (remote.go); Partner, on a companion, is the conversation it is the
+	// companion of.
+	Remote  []RemoteSites `json:"remote,omitempty"`
+	Partner *Partner      `json:"partner,omitempty"`
 	// Hidden keeps it out of the panel's list; it is still kept, costed
 	// and readable by its name.
 	Hidden    bool   `json:"hidden,omitempty"`
@@ -1048,6 +1054,9 @@ func (m *Manager) SendWith(name, text string, o SendOptions) (string, error) {
 			system += singularityText(m.opts.Root, domain, s.Workdir, s.Jail.Home, s.Sites)
 		} else {
 			system += sitesText(m.opts.Root, domain, s.Sites)
+			if c.Origin == "" || c.Origin == OriginPanel {
+				system += remoteText(c.Remote, c.Partner)
+			}
 		}
 		// Only Claude Code loads the skill by itself; the others are told
 		// to read it, and the project's own CLAUDE.md when it has no

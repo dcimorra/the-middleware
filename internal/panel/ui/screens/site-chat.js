@@ -16,7 +16,7 @@ import { onEvent } from "../lib/stream.js";
 import { navigate } from "../lib/router.js";
 import { loading, errorBox } from "../components/page.js";
 import { confirm, open } from "../components/dialog.js";
-import { editChatSites } from "../components/chat-sites.js";
+import { editChatSites, remoteChips, relNode } from "../components/chat-sites.js";
 import { toast, toastError } from "../components/toast.js";
 import { render as renderMd } from "../lib/markdown.js";
 import { usageLine } from "../components/usage.js";
@@ -25,6 +25,7 @@ import { usageLine } from "../components/usage.js";
 const MAX_UPLOAD = 1 << 30;
 const UPLOAD_PIECE = 32 << 20;
 import { delegate } from "../lib/access.js";
+import { setCurrentNode } from "../lib/node.js";
 
 // chatTab is a site's chat. For the house's own conversation, domain is
 // "middleware": no other conversations, no site manifest to write the
@@ -135,25 +136,52 @@ export function chatTab(domain) {
   // operator saw a conversation of four sites with its chips and without
   // the way to add a fifth, the release after adding one from there.
   let shown = null;
-  const sitesEditable = () => Boolean(!house && shown && !shown.draft && shown.id && shown.domain === domain && (!shown.origin || shown.origin === "panel"));
+  const sitesEditable = () => Boolean(!house && shown && !shown.draft && shown.id && shown.domain === domain && !shown.partner && (!shown.origin || shown.origin === "panel"));
   function showSites(conv) {
     const others = (conv && conv.sites) || [];
+    const remote = (conv && conv.remote) || [];
+    const partner = conv && !cur.draft ? conv.partner : null;
     shown = conv && !cur.draft ? conv : null;
     clear(sitesBar);
     sitesBtn.hidden = !sitesEditable();
-    sitesBar.hidden = others.length === 0;
-    if (!house) text.placeholder = t(others.length ? "chat.placeholderMulti" : "chat.placeholder");
-    if (!others.length) return;
+    const many = others.length > 0 || remote.length > 0;
+    sitesBar.hidden = !many && !partner;
+    if (!house) text.placeholder = t(many ? "chat.placeholderMulti" : "chat.placeholder");
+    if (partner) {
+      // A companion: what is written here comes from the agent of a
+      // conversation on another node, which is where its sites change.
+      const [home, id] = (partner.name || "").split("#");
+      const back = h("button", { type: "button", class: "site-chip partner" }, icon("link", { size: 12 }), h("span", null, t("chat.partnerOpen", { node: partner.node_name || partner.node })));
+      back.addEventListener("click", () => {
+        setCurrentNode(relNode(partner.node));
+        store.set("openChat", { domain: home, id: id || "" });
+        navigate(`/sites/${enc(home)}/chat`);
+      });
+      sitesBar.append(icon("link", { size: 16 }), h("span", { class: "chat-sites-label" }, t("chat.partnerLabel")), back,
+        ...(others.length ? [h("span", { class: "chat-sites-label" }, t("chat.worksOn")), ...[domain, ...others].map((d, i) => h("a", { class: "site-chip" + (i ? "" : " first"), href: `#/sites/${enc(d)}` }, d))] : []));
+      return;
+    }
+    if (!many) return;
     const add = h("button", { type: "button", class: "site-chip add", title: t("chat.editSites"), "aria-label": t("chat.editSites") }, icon("plus", { size: 14 }), h("span", null, t("chat.addSite")));
     add.addEventListener("click", () => { editSites().catch(toastError); });
+    // A site of another node opens that node's companion: its turns are
+    // where what was handed over can be followed.
+    const goRemote = (g) => {
+      const [home, id] = (g.peer || "").split("#");
+      if (!home) return;
+      setCurrentNode(relNode(g.node));
+      store.set("openChat", { domain: home, id: id || "" });
+      navigate(`/sites/${enc(home)}/chat`);
+    };
     sitesBar.append(icon("chats", { size: 16 }), h("span", { class: "chat-sites-label" }, t("chat.worksOn")),
       ...[domain, ...others].map((d, i) => h("a", { class: "site-chip" + (i ? "" : " first"), href: `#/sites/${enc(d)}`, title: i ? d : t("chat.keptHere") }, d)),
+      ...remoteChips(remote, goRemote),
       sitesEditable() ? add : null);
   }
   async function editSites() {
     if (!sitesEditable()) return;
     const conv = cur;
-    const saved = await editChatSites({ domain, id: shown.id, sites: shown.sites || [], running: Boolean(running) });
+    const saved = await editChatSites({ domain, id: shown.id, sites: shown.sites || [], remote: shown.remote || [], running: Boolean(running) });
     if (!saved || cur !== conv) return;
     // The picker's label counts the sites ("· +3 sitios").
     fillPicker().catch(() => {});
@@ -193,7 +221,7 @@ export function chatTab(domain) {
     for (const c of list) {
       // A conversation of several sites says how many more it works on;
       // one kept in another site says where, and opens there.
-      const others = (c.sites || []).length;
+      const others = (c.sites || []).length + (c.remote || []).reduce((n, g) => n + (g.sites || []).length, 0);
       const where = c.domain ? " · " + t("chat.keptIn", { site: c.domain }) : others ? " · " + t(others === 1 ? "chat.plusSite" : "chat.plusSites", { n: others }) : "";
       const label = (c.origin === "site" ? t("chat.fromSite") + " · " : "") + (c.title || t("chat.untitled")) + where + (c.running ? " · " + t("chat.pickerRunning") : "");
       const opt = h("option", { value: c.domain ? "@" + c.domain + "#" + c.id : c.id, "data-origin": c.origin, title: c.updated ? new Date(c.updated).toLocaleString() : "" }, label);

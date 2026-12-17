@@ -48,9 +48,14 @@ func TestTheTasksScopeOpensItsSitesTaskRoutesOnly(t *testing.T) {
 // it opens is what it opened before: no other site, no import.
 func TestATurnManagesItsOwnSitesTasks(t *testing.T) {
 	got := TurnScopes("a.test")
-	want := []string{"read:a.test", "restart:a.test", "deploy:a.test", "exec:a.test", "tasks:a.test", "backups:a.test", "browsers:a.test"}
+	want := []string{"read:a.test", "restart:a.test", "deploy:a.test", "exec:a.test", "tasks:a.test", "backups:a.test", "browsers:a.test", "chat.remote:a.test"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("TurnScopes: %v, want %v", got, want)
+	}
+	// Its conversation's companions on other nodes, by its own site only
+	// (the API holds it to its own conversation).
+	if !Allows(got, "POST /api/v1/sites/{domain}/chats/{id}/remote/{site}", "a.test") || Allows(got, "POST /api/v1/sites/{domain}/chats/{id}/remote/{site}", "b.test") {
+		t.Error("chat.remote is not its own site's alone")
 	}
 	// Its database copies, its own site's only: the agent is asked to set
 	// them up and to put one back.

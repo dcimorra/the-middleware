@@ -216,6 +216,7 @@ func (s *Server) RegisterAgents(o AgentsOptions) {
 	s.registerChats(o.Chat, Prefix+"/sites/{domain}", domainOf)
 	s.registerChats(o.Chat, Prefix+"/chat/middleware", func(*http.Request) (string, error) { return chat.Middleware, nil })
 	s.registerChatSites(o.Chat, Prefix+"/sites/{domain}")
+	s.registerChatRemote(o.Chat, Prefix+"/sites/{domain}")
 }
 
 // registerChatSites is the list of sites of a conversation that is under way:
@@ -232,20 +233,45 @@ func (s *Server) registerChatSites(m *chat.Manager, base string) {
 		}
 		var body struct {
 			Sites []string `json:"sites"`
+			// Remote, when present, replaces the sites of other nodes
+			// (chat/remote.go); absent, they stay as they are.
+			Remote *[]chat.RemoteSites `json:"remote"`
 		}
 		if err := ReadJSON(r, &body); err != nil {
 			return nil, err
 		}
 		// A delegate adds only sites whose agents are theirs, as when
 		// opening one; the ones already in it they talk in already.
-		if c := auth.FromContext(r.Context()); c.Delegate() && !delegateReaches(c, r, body.Sites) {
+		if c := auth.FromContext(r.Context()); c.Delegate() && (!delegateReaches(c, r, body.Sites) || body.Remote != nil) {
 			return nil, Errorf(http.StatusForbidden, "your access does not include talking to the agents of every one of those sites")
+		}
+		var remote []chat.RemoteSites
+		if body.Remote != nil {
+			groups, err := chat.CleanRemote(*body.Remote)
+			if err != nil {
+				return nil, chatError(err)
+			}
+			conv, _ := m.Conversation(name)
+			if remote, err = s.companions(r.Context(), name, conv.Title, groups, conv.Remote); err != nil {
+				return nil, err
+			}
 		}
 		sites, err := m.SetSites(name, body.Sites)
 		if err != nil {
 			return nil, chatError(err)
 		}
-		return map[string]any{"sites": sites}, nil
+		if body.Remote != nil {
+			if err := m.SetRemote(name, remote); err != nil {
+				return nil, chatError(err)
+			}
+		}
+		if remote == nil {
+			remote = m.Remote(name)
+		}
+		if remote == nil {
+			remote = []chat.RemoteSites{}
+		}
+		return map[string]any{"sites": sites, "remote": remote}, nil
 	})
 }
 
@@ -306,21 +332,53 @@ func (s *Server) registerChats(m *chat.Manager, base string, domainOf func(*http
 			// Sites are the other sites of this node the conversation
 			// works on beside this one (chat/multisite.go).
 			Sites []string `json:"sites"`
+			// Remote are sites of other nodes of the network, a group
+			// per node (chat/remote.go): a companion is made on each.
+			Remote []chat.RemoteSites `json:"remote"`
+			// Partner makes this the companion of a conversation of
+			// another node; only another node asks for one.
+			Partner *chat.Partner `json:"partner"`
 		}
 		if r.ContentLength != 0 {
 			if err := ReadJSON(r, &body); err != nil {
 				return nil, err
 			}
 		}
-		if len(body.Sites) > 0 && domain == chat.Middleware {
+		if (len(body.Sites) > 0 || len(body.Remote) > 0 || body.Partner != nil) && domain == chat.Middleware {
 			return nil, Errorf(http.StatusBadRequest, "the house's conversation works on the installation, not on sites")
 		}
-		if c := auth.FromContext(r.Context()); c.Delegate() && !delegateReaches(c, r, body.Sites) {
+		caller := auth.FromContext(r.Context())
+		if caller.Delegate() && (!delegateReaches(caller, r, body.Sites) || len(body.Remote) > 0) {
 			return nil, Errorf(http.StatusForbidden, "your access does not include talking to the agents of every one of those sites")
 		}
-		name, err := m.Create(domain, chat.CreateOptions{Origin: chat.OriginPanel, Title: body.Title, Sites: body.Sites})
+		if body.Partner != nil {
+			if _, ok := s.fromNode(caller); !ok {
+				return nil, Errorf(http.StatusForbidden, "a companion is made by another node of the network")
+			}
+		}
+		groups, err := chat.CleanRemote(body.Remote)
 		if err != nil {
 			return nil, chatError(err)
+		}
+		name, err := m.Create(domain, chat.CreateOptions{Origin: chat.OriginPanel, Title: body.Title, Sites: body.Sites, Partner: body.Partner})
+		if err != nil {
+			return nil, chatError(err)
+		}
+		if len(groups) > 0 {
+			remote, err := s.companions(r.Context(), name, body.Title, groups, nil)
+			if err == nil {
+				err = m.SetRemote(name, remote)
+			}
+			if err != nil {
+				// Not half made: the companions already made stay on
+				// their nodes, with no message, which their lists leave
+				// out; this one goes.
+				_ = m.Delete(name)
+				if _, ok := err.(*Error); ok {
+					return nil, err
+				}
+				return nil, chatError(err)
+			}
 		}
 		_, id, _ := strings.Cut(name, "#")
 		WriteJSON(w, http.StatusCreated, map[string]string{"name": name, "id": id})

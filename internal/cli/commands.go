@@ -70,8 +70,17 @@ type Env struct {
 	Stdout  io.Writer
 	Stderr  io.Writer
 	Connect func(root string) (*Client, error)
+	// Getenv reads the environment; nil is the process's own.
+	Getenv func(string) string
 
 	in *bufio.Reader
+}
+
+func (e *Env) getenv(k string) string {
+	if e.Getenv != nil {
+		return e.Getenv(k)
+	}
+	return os.Getenv(k)
 }
 
 // Command returns the function cmd/middleware registers for name.
