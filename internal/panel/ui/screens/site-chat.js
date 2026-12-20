@@ -756,7 +756,13 @@ export function chatTab(domain) {
         // A compaction is a line across the conversation, not a message:
         // the command and what it did, drawn once.
         if (tn.command === "compact") { turns.append(compactLine(list[i + 1], conv.running && i === list.length - 1)); return; }
-        if (tn.compact && tn.role !== "error") return;
+        // The answer to that command is the line drawn above. A turn the
+        // agent compacted by itself on the way (its context full) is an
+        // answer like any other: the line goes before it, and the turn is
+        // drawn. Skipping every turn with a compaction lost whole answers.
+        const answersCommand = i > 0 && list[i - 1].command === "compact";
+        if (answersCommand && tn.role !== "error") return;
+        if (tn.compact && !answersCommand) turns.append(compactLine(tn, false, true));
         const role = tn.role === "user" ? "user" : "agent";
         // Turns from before steps were kept show their words alone.
         const hasSteps = role !== "user" && (tn.steps || []).length;
@@ -1120,16 +1126,19 @@ export function chatTab(domain) {
     return sec < 60 ? t("chat.secs", { n: sec }) : t("chat.mins", { m: Math.floor(sec / 60), s: String(sec % 60).padStart(2, "0") });
   };
   // The line a compaction leaves in the conversation.
-  function compactLine(res, live) {
+  function compactLine(res, live, auto) {
     const c = res && res.compact;
+    // On a turn compacted on the way, a failure is the turn's, not the
+    // compaction's: the turn below says it.
+    const failed = !auto && res && res.role === "error";
     let what = t("chat.compacted");
     if (live) what = t("chat.compactingNow");
-    else if (res && res.role === "error") what = t("chat.compactFailed");
+    else if (failed) what = t("chat.compactFailed");
     else if (c && c.after) what = t("chat.compactedFromTo", { before: fmtTok(c.before), after: fmtTok(c.after), pct: Math.round((1 - c.after / c.before) * 100) });
     else if (c && c.before) what = t("chat.compactedFrom", { before: fmtTok(c.before) });
-    const el = h("div", { class: "chat-compact-line" + (live ? " live" : "") + (res && res.role === "error" ? " bad" : "") },
-      h("span", { class: "rule" }), h("span", { class: "chat-compact-pill" }, icon("shrink", { size: 14 }), h("span", { class: "txt" }, what, c && c.seconds ? h("span", { class: "muted" }, " · " + fmtSecs(c.seconds)) : null)), h("span", { class: "rule" }));
-    if (res && res.role === "error" && res.text) el.title = res.text;
+    const el = h("div", { class: "chat-compact-line" + (live ? " live" : "") + (failed ? " bad" : "") },
+      h("span", { class: "rule" }), h("span", { class: "chat-compact-pill" }, icon("shrink", { size: 14 }), h("span", { class: "txt" }, what, auto ? h("span", { class: "muted" }, " · " + t("chat.compactAuto")) : null, c && c.seconds && !auto ? h("span", { class: "muted" }, " · " + fmtSecs(c.seconds)) : null)), h("span", { class: "rule" }));
+    if (failed && res.text) el.title = res.text;
     return el;
   }
 
