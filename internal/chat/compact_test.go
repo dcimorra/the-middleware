@@ -2,6 +2,7 @@ package chat
 
 import (
 	"errors"
+	"math"
 	"testing"
 
 	"github.com/dcimorra/the-middleware/internal/agent"
@@ -82,6 +83,46 @@ func TestACompactionRunsTheAgentsCommandAndSaysTheSizes(t *testing.T) {
 	}
 	if plan, _ := m2.PlanCompact("a.test"); plan.Can || plan.Why == "" {
 		t.Fatalf("plan %+v", plan)
+	}
+}
+
+// A turn the CLI compacted by itself on the way, its context full, is an
+// answer like any other: what it said is kept whole, its compaction is
+// marked automatic and carries no seconds (the turn's length is not the
+// compaction's), and the estimate of the next compaction leaves it out.
+func TestAnAutomaticCompactionKeepsTheAnswer(t *testing.T) {
+	p := &fakeProvider{key: "fake", scripts: [][]agent.Event{
+		{
+			{Kind: agent.KindText, Text: "looking at it", SessionID: "s1"},
+			{Kind: agent.KindCompact, Context: 190000, After: 30000, Text: "auto", SessionID: "s1"},
+			{Kind: agent.KindText, Text: "all done: the thing is built", SessionID: "s1"},
+			{Kind: agent.KindResult, SessionID: "s1", Context: 34000, Window: 200000},
+		},
+	}}
+	m, _, bus := newManager(t, p)
+	ch, unsub := bus.Subscribe()
+	defer unsub()
+	if _, err := m.Send("a.test", "build the thing", ""); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, ch, "agent.done")
+	c, _ := m.History("a.test")
+	if len(c.Turns) != 2 {
+		t.Fatalf("turns %+v", c.Turns)
+	}
+	got := c.Turns[1]
+	if got.Role != "assistant" || got.Text != "looking at it\n\nall done: the thing is built" {
+		t.Fatalf("the answer was not kept: %+v", got)
+	}
+	if got.Compact == nil || !got.Compact.Auto || got.Compact.Seconds != 0 || got.Compact.Before != 190000 || got.Compact.After != 30000 {
+		t.Fatalf("compaction %+v", got.Compact)
+	}
+	// Turns saved before Auto existed carry the whole turn's seconds: the
+	// estimate goes by the command before the turn, not by the mark.
+	c.Turns[1].Compact.Auto, c.Turns[1].Compact.Seconds = false, 600
+	c.Context = 30000
+	if est, guess := estimateCompact(c), int(math.Ceil(compactBase+30000*compactRate)); est != guess {
+		t.Fatalf("estimate %d, want the default %d", est, guess)
 	}
 }
 

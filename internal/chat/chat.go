@@ -81,6 +81,14 @@ type Compaction struct {
 	After   int     `json:"after,omitempty"`
 	Window  int     `json:"window,omitempty"`
 	Seconds float64 `json:"seconds"`
+	// Auto is one the CLI did by itself in the middle of an ordinary turn,
+	// its context full: that turn is an answer like any other, with a
+	// compaction on the way. The panel took every turn with a Compact for
+	// the answer to the «Compactar» command and drew it as the line alone,
+	// so a long turn that filled the context lost all it said (PR #100 to
+	// alpha.181). Seconds stays 0 on it: the turn's length is not the
+	// compaction's, and the estimate of the next one is made of these.
+	Auto bool `json:"auto,omitempty"`
 }
 
 // Thread is one subagent's part of a turn.
@@ -1513,7 +1521,8 @@ func (m *Manager) follow(name, turnID string, s Settings, run agent.Run, cancel 
 			compacted.After = ctxUsed
 		}
 		compacted.Window = max(ctxWindow, window)
-		if !started.IsZero() {
+		compacted.Auto = !compacting
+		if compacting && !started.IsZero() {
 			compacted.Seconds = time.Since(started).Round(100 * time.Millisecond).Seconds()
 		}
 		turn.Compact = compacted

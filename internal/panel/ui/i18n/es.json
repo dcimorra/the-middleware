@@ -2987,6 +2987,7 @@
   "chat.compactNothing": "Todavía no hay nada que compactar",
   "chat.compacted": "Conversación compactada",
   "chat.compactedFromTo": "Compactada de {before} a {after} (−{pct}%)",
+  "chat.compactAuto": "automática",
   "chat.compactedFrom": "Compactada desde {before}",
   "chat.tokens": "{n} tokens",
   "chat.secs": "{n} s",

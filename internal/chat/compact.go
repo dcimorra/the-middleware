@@ -82,7 +82,13 @@ func (m *Manager) PlanCompact(name string) (CompactPlan, error) {
 // compactions' pace when it has some, the default guess otherwise.
 func estimateCompact(c Conversation) int {
 	var secs, tokens float64
-	for _, t := range c.Turns {
+	for i, t := range c.Turns {
+		// Only the answers to the command: one the CLI did by itself on
+		// the way took as long as its whole turn (and turns saved before
+		// Compaction.Auto carry that length).
+		if i == 0 || c.Turns[i-1].Command != CommandCompact {
+			continue
+		}
 		if t.Compact != nil && t.Compact.Before > 0 && t.Compact.Seconds > 0 {
 			secs += t.Compact.Seconds
 			tokens += float64(t.Compact.Before)
