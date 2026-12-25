@@ -3166,5 +3166,16 @@
   "chat.partnerOf": "Works for a conversation on node {node}",
   "chat.partnerShort": "for {node}",
   "chat.partnerLabel": "Companion of",
-  "chat.partnerOpen": "the conversation on {node}"
+  "chat.partnerOpen": "the conversation on {node}",
+  "externalAI.title": "AI apps outside the house",
+  "externalAI.hint": "Let an AI you use elsewhere (Claude on your phone, Claude Code, any app that speaks MCP) see your nodes and sites, create sites and talk to their agents, with every answer streamed as it is written. Off, the address does not exist.",
+  "externalAI.allow": "Allow AI apps outside the house (MCP)",
+  "externalAI.opened": "AI apps can now connect",
+  "externalAI.closed": "AI apps can no longer connect; the tokens they hold stop working only when you revoke them",
+  "externalAI.address": "The MCP server's address, to give the app:",
+  "externalAI.keyHere": "YOUR-PANEL-KEY",
+  "externalAI.withKey": "The panel is hidden behind its key, so the key goes in the address in place of YOUR-PANEL-KEY, and the app still needs its own token: two secrets, as for a browser.",
+  "externalAI.claudeApp": "In Claude: Settings, Connectors, Add custom connector, paste the address. Connecting opens this panel: sign in and allow it. It gets an API token named “AI: …”.",
+  "externalAI.cli": "In Claude Code on a computer: claude mcp add --transport http middleware <address> --header \"Authorization: Bearer <an API token from Tokens>\"",
+  "externalAI.revoke": "Every app that connects is a token in Access, Tokens: revoking it there disconnects it."
 }

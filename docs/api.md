@@ -815,6 +815,60 @@ through the manifest; these routes are what the panel reads beside them.
 | GET | `/security/catalog` | → `{families: [{key, name, note}], robots: [{name, family}], browsers: [{key, name, note}], builtin_paths: [], your_country, geo: {month, ranges, loaded, checked, error, credit, credit_url}}`; `geo` is the house's own country table, asked when Cloudflare sends no country |
 | GET | `/sites/{domain}/security/blocks` | → `[{at, ip, reason, what, path, agent, country, rule, action, report}]`, the last 50 refusals and the last 50 a header rule in report mode would have made (`report: true`), newest first (kept in memory). `rule` and `action` (`deny`, `redirect`) are a header rule's. In the `read` scope, so a site's turn reads it (`middleware site security <domain> blocks`) |
 
+## AI apps outside the house (MCP)
+
+With `agents.external` on (Settings → Agents → «AI apps outside the
+house»), the panel is an MCP server (Model Context Protocol, streamable
+HTTP) at `/api/v1/mcp`, for an AI used elsewhere (Claude on a phone or
+the web, Claude Code, any MCP client) to see the network, create sites and
+talk to the sites' agents. Off, the route and the sign-in below answer as
+if they did not exist.
+
+**Tools.** `network` (every node with its sites, CPU, memory, disk, load
+and agents at work, and the node recommended for a new site), `node_resources`,
+`list_sites`, `get_site`, `create_site` (on the node named, or `"auto"`:
+the one `network` recommends), `list_conversations` (every live
+conversation of every node), `read_conversation`, `start_conversation`
+and `send_message` (send, then follow the agent's turn: what it says and
+each tool it uses arrive as progress notifications on the SSE stream of
+the call, and the answer is the result), `wait_for_answer`, `stop_turn`,
+and `api_routes` / `api_call` for any other route, on any node. A tool is
+a call to this API made in-process with the caller's own token, through
+`/nodes/{id}/api/…` for another node: it may do what the token may do and
+nothing more. The MCP server takes a token (`Authorization: Bearer`), not
+the panel's cookie.
+
+**Signing in.** A connector of an AI app is given an address and nothing
+else, so the server is also an OAuth 2.1 authorization server: the 401 of
+`/api/v1/mcp` names `/.well-known/oauth-protected-resource/api/v1/mcp`
+(RFC 9728), whose authorization server (`/.well-known/oauth-authorization-server`,
+RFC 8414) registers the app (`POST /oauth/register`, RFC 7591), sends the
+operator's browser to `/oauth/authorize`, where the operator, signed in to
+the panel, allows or denies it, and exchanges the code with its PKCE
+verifier (S256 only) at `POST /oauth/token` for an API token named
+`AI: <app>`, listed with the others and revoked the same way. The
+registered apps are kept in `data/oauth/clients.json` (the last 100); a
+code lives five minutes in memory and is used once. A command-line client
+can skip all of it and send a token made in Settings.
+
+**The panel's key.** With the panel behind its key, the key goes in the
+address as a path prefix, `https://panel.example.com/k/<key>/api/v1/mcp`:
+a connector keeps no cookie and follows no redirect. The edge takes it out
+(also after a well-known name, `/.well-known/oauth-…/k/<key>/…`, where
+RFC 8414 and 9728 put an issuer's path), and every address the server gives
+back keeps it, so the app still needs the key and its token, two secrets,
+as a browser needs the key and the session. A prefix with a wrong key, or
+with no key set, answers as a name nobody serves. A program may send the
+key as the header `X-Panel-Key` instead. The address lists of
+`/auth/panel-access`, and a panel kept inside the VPN, still apply: the
+app's servers must be let in.
+
+| method | path | body / result |
+| --- | --- | --- |
+| POST | `/mcp` | a JSON-RPC 2.0 message (or a batch) → its answer as JSON; a `tools/call` from a client that accepts `text/event-stream` is answered as a stream, its progress first (`notifications/progress` when the call carried a `progressToken`, `notifications/message` otherwise, and a comment every 15 s), then the result. Notifications alone → 202. 404 while `agents.external` is off, 401 with `WWW-Authenticate: Bearer resource_metadata=…` without a token, 403 for the panel's cookie |
+| GET | `/mcp` | → 405: the server sends no messages of its own |
+| DELETE | `/mcp` | → `{ok}`: the server keeps no session |
+
 ## Agents
 
 | method | path | body / result |
@@ -822,7 +876,7 @@ through the manifest; these routes are what the panel reads beside them.
 | GET | `/agents` | → `{providers: [{provider, available, where, models: []}], capacity}` (`where` is the binary's path, or why it cannot run) |
 | GET | `/sites/{domain}/agents` | → `{providers}` as `/agents`, without the capacity: what a conversation of the site can use, from the node that holds it; a delegated user sees only the agents and models their limits leave (a turn with another is 403) |
 | GET | `/agents/waiting` | → `{asking: [{name, domain, id?, title?, updated}], working, running: [{name, domain, id?, title?, updated}]}`: the conversations waiting for the operator's answer (the newest first), how many turns are at work, and which (the oldest first, `updated` is when the turn started). The panel's bar asked every node for it before `/agents/recent`, and still asks a node that does not know that one |
-| GET | `/agents/recent` | `?limit=15` (up to 200) → `[{name, domain, id?, title?, updated, turns, running?, asking?}]`: the conversations last used on this node, of every site and of the house, the last first (`updated` is the last message, or when the turn at work started); beyond the limit, every one at work or waiting for an answer. A site's own conversations are left out unless at work, and so is one with no message. The panel's bar asks every node of the network for it; the operator's only |
+| GET | `/agents/recent` | `?limit=15` (up to 200, or `all` for every one) → `[{name, domain, id?, title?, updated, turns, running?, asking?}]`: the conversations last used on this node, of every site and of the house, the last first (`updated` is the last message, or when the turn at work started); beyond the limit, every one at work or waiting for an answer. A site's own conversations are left out unless at work, and so is one with no message. The panel's bar asks every node of the network for it; the operator's only |
 | GET | `/agents/multisite` | → `[{name, domain, id, title?, updated, turns, running?, asking?, sites}]`: the conversations that work on several sites of this node (the sites page lists them), the last used first; `domain` is the site it is kept in, costed and run as, `sites` the others. The operator's only |
 | DELETE | `/agents/chats` | forgets every conversation the panel holds on this node, of every site and of the house, with their attachments → `{purged, busy}`; the site's code's own included; one at work is left and counted in `busy`. The bar's "delete every conversation" asks every node; the operator's only |
 | GET | `/agents/capacity` | → `{used, max, reserved_for_house, providers: {claude: {used, max}}, running: [{domain, provider, started, turn_id}]}`; a provider's `max` of 0 means no cap of its own |

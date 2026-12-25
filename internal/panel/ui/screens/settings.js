@@ -13,6 +13,7 @@ import { toast, toastError } from "../components/toast.js";
 import { getTheme, setTheme, setLang } from "../lib/theme.js";
 import { fmtTime, fmtAgo, fmtBytes } from "../lib/dom.js";
 import { passkeysCard, panelAccessCard, panelKeyCard } from "./settings-access.js";
+import { externalAICard } from "./settings-external.js";
 import { usersCard } from "./settings-users.js";
 import { pushCard } from "./settings-push.js";
 import { autofixCard, automationCard } from "./settings-autofix.js";
@@ -45,7 +46,7 @@ export function settingsScreen({ query } = {}) {
   const cards = {
     install: [general, pagesCard, cacheCard],
     notify: [pushCard()],
-    agents: [agentsCard, rulesCard, automationCard(), autofixCard(), depsCard],
+    agents: [agentsCard, rulesCard, externalAICard(), automationCard(), autofixCard(), depsCard],
     browsers: [browsersCard()],
     access: [passkeysCard(), panelAccessCard(), panelKeyCard(), usersCard(), tokensCard],
     browser: [localCard],

@@ -3166,5 +3166,16 @@
   "chat.partnerOf": "Trabaja para una conversación del nodo {node}",
   "chat.partnerShort": "para {node}",
   "chat.partnerLabel": "Acompaña a",
-  "chat.partnerOpen": "la conversación de {node}"
+  "chat.partnerOpen": "la conversación de {node}",
+  "externalAI.title": "IAs externas",
+  "externalAI.hint": "Deja que una IA que usas en otro sitio (Claude en el móvil, Claude Code, cualquier app que hable MCP) vea tus nodos y sitios, cree sitios y hable con sus agentes, recibiendo cada respuesta según se escribe. Apagado, la dirección no existe.",
+  "externalAI.allow": "Permitir IAs externas (MCP)",
+  "externalAI.opened": "Las IAs externas ya pueden conectarse",
+  "externalAI.closed": "Las IAs externas ya no pueden conectarse; los tokens que tienen dejan de valer solo cuando los revocas",
+  "externalAI.address": "La dirección del servidor MCP, para dársela a la app:",
+  "externalAI.keyHere": "TU-CLAVE-DEL-PANEL",
+  "externalAI.withKey": "El panel está oculto tras su clave, así que la clave va en la dirección en lugar de TU-CLAVE-DEL-PANEL, y la app necesita además su propio token: dos secretos, como un navegador.",
+  "externalAI.claudeApp": "En Claude: Ajustes, Conectores, Añadir conector personalizado y pega la dirección. Al conectar se abre este panel: inicia sesión y permítelo. Recibe un token de la API llamado «AI: …».",
+  "externalAI.cli": "En Claude Code en un ordenador: claude mcp add --transport http middleware <dirección> --header \"Authorization: Bearer <un token de la API de Tokens>\"",
+  "externalAI.revoke": "Cada app que se conecta es un token en Acceso, Tokens: revocarlo allí la desconecta."
 }

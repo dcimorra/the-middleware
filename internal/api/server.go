@@ -244,6 +244,7 @@ func New(opts Options) *Server {
 	s.registerSystem()
 	s.registerPages()
 	s.registerDocs()
+	s.registerMCP()
 	s.Handle("GET", Prefix+"/openapi.json", "The OpenAPI description of every registered route", s.openAPI)
 	s.Public("GET", Prefix+"/openapi.json")
 	return s
@@ -333,6 +334,12 @@ func (s *Server) Panel() http.Handler {
 			s.ServeHTTP(w, r)
 			return
 		}
+		// The sign-in of an AI app's connector (oauth.go), while the
+		// operator keeps the house open to them.
+		if oauthPath(r.URL.Path) && s.externalOn() {
+			s.serveOAuth(w, r)
+			return
+		}
 		s.UI.ServeHTTP(w, r)
 	})
 }
@@ -415,6 +422,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	public := s.public[pattern]
 	s.mu.Unlock()
 	if !public && !caller.Authenticated() {
+		if strings.HasSuffix(pattern, " "+Prefix+"/mcp") && s.externalOn() {
+			// Where an AI app's connector finds how to sign in (RFC 9728).
+			w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+resourceMetadata(r)+`"`)
+		}
 		s.writeError(w, r, Errorf(http.StatusUnauthorized, "authentication required"))
 		return
 	}

@@ -516,6 +516,12 @@ type Agents struct {
 	// icons was once written into the guide and reached everybody who
 	// installed the house.
 	Rules string `json:"rules,omitempty"`
+	// External opens the house to AI tools outside it (api/mcp.go): the
+	// MCP server at /api/v1/mcp and the OAuth sign-in a connector of an
+	// AI app goes through. Off, both answer as routes that do not exist:
+	// an OAuth discovery address answered from a panel kept behind its
+	// key would say the panel is there.
+	External bool `json:"external,omitempty"`
 }
 
 // MaxRules is the size of Agents.Rules: they are sent with every turn of
