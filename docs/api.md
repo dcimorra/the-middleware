@@ -831,7 +831,11 @@ the one `network` recommends), `list_conversations` (every live
 conversation of every node), `read_conversation`, `start_conversation`
 and `send_message` (send, then follow the agent's turn: what it says and
 each tool it uses arrive as progress notifications on the SSE stream of
-the call, and the answer is the result), `wait_for_answer`, `stop_turn`,
+the call, and the answer is the result), `wait_for_answer` (each of
+the three follows a turn for 45 seconds by default and 50 at most,
+counted from the call's arrival, because the Claude apps cut a tool call
+at 60 whatever progress arrives; a longer turn is followed with one
+`wait_for_answer` after another), `stop_turn`,
 and `api_routes` / `api_call` for any other route, on any node. A tool is
 a call to this API made in-process with the caller's own token, through
 `/nodes/{id}/api/…` for another node: it may do what the token may do and
