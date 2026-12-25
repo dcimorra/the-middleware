@@ -136,6 +136,40 @@ func TestAConversationWorksOnSitesOfAnotherNodeThroughItsCompanion(t *testing.T)
 		t.Fatalf("the companion's sites: %+v", pc.Sites)
 	}
 
+	// Another thread of the same conversation: the same sites, with a
+	// companion of its own on beta, which follows that thread's turns.
+	res, th := a.call("POST", "/api/v1/sites/a.test/chats/"+id+"/threads", map[string]any{})
+	if res.StatusCode != 201 {
+		t.Fatalf("new thread: %d %s", res.StatusCode, text(th))
+	}
+	second := th["name"].(string)
+	g2 := am2.Remote(second)
+	if len(g2) != 1 || g2[0].Peer == "" || g2[0].Peer == peer || len(g2[0].Sites) != 3 {
+		t.Fatalf("the new thread's sites of beta: %+v", g2)
+	}
+	if pc, err := bchat.Conversation(g2[0].Peer); err != nil || pc.Partner == nil || pc.Partner.Name != second {
+		t.Fatalf("the new thread's companion: %+v %v", pc, err)
+	}
+	// Its sites changed from the new thread change in the first too, and
+	// each thread's companion keeps following its own.
+	res, out = a.call("PUT", "/api/v1/sites/a.test/chats/"+th["id"].(string)+"/sites", map[string]any{"sites": []string{}, "remote": []map[string]any{{"node": beta, "sites": []string{"b.test", "c.test"}}}})
+	if res.StatusCode != 200 {
+		t.Fatalf("edit from the thread: %d %s", res.StatusCode, text(out))
+	}
+	if g := am2.Remote(name); len(g) != 1 || g[0].Peer != peer || len(g[0].Sites) != 2 {
+		t.Fatalf("the first thread after the edit: %+v", g)
+	}
+	if g := am2.Remote(second); len(g) != 1 || g[0].Peer != g2[0].Peer || len(g[0].Sites) != 2 {
+		t.Fatalf("the second thread after the edit: %+v", g)
+	}
+	// Closing it leaves the first.
+	if res, out := a.call("DELETE", "/api/v1/sites/a.test/chats/"+th["id"].(string)+"/thread", nil); res.StatusCode != 200 {
+		t.Fatalf("close thread: %d %s", res.StatusCode, text(out))
+	}
+	if res, _ := a.call("DELETE", "/api/v1/sites/a.test/chats/"+id+"/thread", nil); res.StatusCode != 400 {
+		t.Fatalf("the only thread closed: %d", res.StatusCode)
+	}
+
 	// A site beta does not have is refused there, and nothing is made.
 	res, out = a.call("POST", "/api/v1/sites/a.test/chats", map[string]any{"remote": []map[string]any{{"node": beta, "sites": []string{"nope.test"}}}})
 	if res.StatusCode != 400 {

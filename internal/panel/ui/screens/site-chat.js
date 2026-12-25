@@ -25,7 +25,7 @@ import { usageLine } from "../components/usage.js";
 const MAX_UPLOAD = 1 << 30;
 const UPLOAD_PIECE = 32 << 20;
 import { delegate } from "../lib/access.js";
-import { setCurrentNode } from "../lib/node.js";
+import { setCurrentNode, currentNode } from "../lib/node.js";
 
 // chatTab is a site's chat. For the house's own conversation, domain is
 // "middleware": no other conversations, no site manifest to write the
@@ -131,6 +131,11 @@ export function chatTab(domain) {
   // Only a panel conversation of a site with an id: the site's first one
   // and the ones its code opened are of their site alone.
   const sitesBtn = h("button", { type: "button", class: "btn ghost sm", hidden: true }, icon("chats"), t("chat.editSites"));
+  // The threads of a conversation of several sites, under its sites: the
+  // operator kept one going and wanted another on the same sites without
+  // choosing them again or losing the first. Each is a conversation of
+  // its own (turns, session, cost); the sites are the group's.
+  const threadsBar = h("div", { class: "chat-threads", hidden: true, role: "tablist", "aria-label": t("chat.threads") });
   // Decided from the conversation the house answered, not from what this
   // screen believes is open: judged from the screen's own record, the
   // operator saw a conversation of four sites with its chips and without
@@ -178,6 +183,83 @@ export function chatTab(domain) {
       ...remoteChips(remote, goRemote),
       sitesEditable() ? add : null);
   }
+  // showThreads draws the group's threads as tabs, the oldest first so
+  // each keeps its place, the open one marked, and the way to a new one.
+  function showThreads(conv) {
+    clear(threadsBar);
+    const list = (conv && !cur.draft && sitesEditable() && conv.threads) || [];
+    threadsBar.hidden = !list.length;
+    if (!list.length) return;
+    const live = store.get("liveChats") || [];
+    const tabsEl = h("div", { class: "chat-threads-list" });
+    list.forEach((th, i) => {
+      const on = th.id === shown.id;
+      const st = live.find((r) => r.name === th.name && (r.node || "") === currentNode());
+      const busy = th.running || (st && !st.asking);
+      const label = th.title || t("chat.threadN", { n: i + 1 });
+      const tab = h("button", { type: "button", role: "tab", class: "chat-thread" + (on ? " on" : ""), "aria-selected": on ? "true" : "false", title: label },
+        h("span", { class: "dot" + (busy ? " live" : st && st.asking ? " ask" : ""), "aria-hidden": "true" }),
+        h("span", { class: "chat-thread-label" }, label));
+      tab.addEventListener("click", () => {
+        if (on) return;
+        openThread(th.id).catch(toastError);
+      });
+      const wrap = h("div", { class: "chat-thread-wrap" + (on ? " on" : "") }, tab);
+      if (list.length > 1) {
+        const close = h("button", { type: "button", class: "chat-thread-close", title: t("chat.closeThread"), "aria-label": t("chat.closeThread") + ": " + label }, icon("x", { size: 12 }));
+        close.addEventListener("click", (e) => { e.stopPropagation(); closeThread(th, label, list).catch(toastError); });
+        wrap.append(close);
+      }
+      tabsEl.append(wrap);
+    });
+    // At the end of the tabs, wrapping with them; on a phone, where the
+    // tabs scroll sideways, a round one outside them stays in sight
+    // instead (app.css shows one or the other).
+    const addBtn = (cls) => {
+      const b = h("button", { type: "button", class: "chat-thread-new " + cls, title: t("chat.newThreadHint"), "aria-label": t("chat.newThread") }, icon("plus", { size: 14 }), h("span", null, t("chat.newThread")));
+      b.addEventListener("click", () => { newThread().catch(toastError); });
+      return b;
+    };
+    tabsEl.append(addBtn("inline"));
+    threadsBar.append(h("span", { class: "chat-threads-label" }, icon("branch", { size: 15 }), h("span", null, t("chat.threads"))), tabsEl, addBtn("edge"));
+    const at = tabsEl.querySelector(".chat-thread-wrap.on");
+    if (at) requestAnimationFrame(() => at.scrollIntoView({ block: "nearest", inline: "nearest" }));
+  }
+  async function openThread(id) {
+    cur = convOf(id, "panel");
+    await fillPicker();
+    loadTurns().then(showUploads);
+  }
+  let openingThread = null;
+  async function newThread() {
+    if (!shown || !shown.id || openingThread) return;
+    // A thread of a conversation with sites of other nodes makes a
+    // companion on each: a moment, not a click that seems lost.
+    const btns = [...threadsBar.querySelectorAll(".chat-thread-new")];
+    btns.forEach((b) => { b.disabled = true; });
+    openingThread = api.post(`${base}/chats/${enc(shown.id)}/threads`, {});
+    try {
+      const r = await openingThread;
+      await openThread(r.id);
+      focusBox();
+    } finally {
+      openingThread = null;
+      btns.forEach((b) => { b.disabled = false; });
+    }
+  }
+  async function closeThread(th, label, list) {
+    if (!(await confirm({ title: t("chat.closeThreadQ", { name: label }), body: t("chat.closeThreadBody"), confirmLabel: t("chat.closeThread"), danger: true }))) return;
+    await api.del(`${base}/chats/${enc(th.id)}/thread`);
+    if (th.id === shown.id) {
+      // The one beside it opens: the next, or the one before the last.
+      const i = list.findIndex((x) => x.id === th.id);
+      const next = list[i + 1] || list[i - 1];
+      await openThread(next.id);
+    } else {
+      loadTurns(true);
+      fillPicker().catch(() => {});
+    }
+  }
   async function editSites() {
     if (!sitesEditable()) return;
     const conv = cur;
@@ -218,12 +300,27 @@ export function chatTab(domain) {
     const restGroup = favs.length && favs.length < list.length ? h("optgroup", { label: t("chat.others") }) : null;
     if (favGroup) picker.append(favGroup);
     if (restGroup) picker.append(restGroup);
+    // The threads of a conversation of several sites are one entry: the
+    // open one when it is of the group, else the last used, which is
+    // first. Moving between them is the threads' tabs.
+    const groupOf = (c) => (c.domain ? "@" + c.domain + "#" : "") + (c.thread || c.id);
+    const count = new Map();
+    for (const c of list) if (c.id) count.set(groupOf(c), (count.get(groupOf(c)) || 0) + (c.threads || 1));
+    const curGroup = (list.find((c) => c.id === curID && !c.domain) || {});
+    const placed = new Set();
     for (const c of list) {
+      if (c.id) {
+        const g = groupOf(c);
+        const mine = curGroup.id && groupOf(curGroup) === g;
+        if (placed.has(g) || (mine && c !== curGroup)) continue;
+        placed.add(g);
+      }
+      const nThreads = c.id ? count.get(groupOf(c)) || 1 : 1;
       // A conversation of several sites says how many more it works on;
       // one kept in another site says where, and opens there.
       const others = (c.sites || []).length + (c.remote || []).reduce((n, g) => n + (g.sites || []).length, 0);
       const where = c.domain ? " · " + t("chat.keptIn", { site: c.domain }) : others ? " · " + t(others === 1 ? "chat.plusSite" : "chat.plusSites", { n: others }) : "";
-      const label = (c.origin === "site" ? t("chat.fromSite") + " · " : "") + (c.title || t("chat.untitled")) + where + (c.running ? " · " + t("chat.pickerRunning") : "");
+      const label = (c.origin === "site" ? t("chat.fromSite") + " · " : "") + (c.title || t("chat.untitled")) + where + (nThreads > 1 ? " · " + t("chat.nThreads", { n: nThreads }) : "") + (c.running ? " · " + t("chat.pickerRunning") : "");
       const opt = h("option", { value: c.domain ? "@" + c.domain + "#" + c.id : c.id, "data-origin": c.origin, title: c.updated ? new Date(c.updated).toLocaleString() : "" }, label);
       (c.pinned ? favGroup : restGroup || picker).append(opt);
     }
@@ -299,7 +396,7 @@ export function chatTab(domain) {
   const toEnd = h("button", { type: "button", class: "chat-round chat-to-end", hidden: true, "aria-label": t("chat.toEnd"), title: t("chat.toEnd") }, icon("arrowDown"));
   const el = h("div", { class: "chat" + (house ? " house" : "") },
     h("div", { class: "chat-head" }, h("div", { class: "chat-title-wrap" }, picker, icon("chevronDown", { class: "chat-title-chev" })), h("div", { class: "chat-head-tools" }, star, newConv, more)),
-    readonlyNote, sitesBar, tabs, h("div", { class: "chat-stage" }, views, toEnd), form);
+    readonlyNote, sitesBar, threadsBar, tabs, h("div", { class: "chat-stage" }, views, toEnd), form);
   let agents = [];
   let running = null; // {turnEl, textEl, textBuf}
   const subs = [() => document.removeEventListener("click", closeMenu)];
@@ -743,6 +840,7 @@ export function chatTab(domain) {
     try {
       const conv = cur.draft ? { turns: [] } : await api.get(cur.path);
       showSites(conv);
+      showThreads(conv);
       showPinned(conv.pinned);
       compacting = Boolean(conv.compacting);
       clear(turns);
@@ -868,6 +966,8 @@ export function chatTab(domain) {
   // back, the conversation is read afresh rather than left showing a
   // turn as running that ended meanwhile.
   let wasLive = store.get("streamState") === "live";
+  // Another thread starting or ending its turn lights its tab.
+  subs.push(store.subscribe("liveChats", () => { if (shown && !threadsBar.hidden) showThreads(shown); }));
   subs.push(store.subscribe("streamState", (st) => {
     if (st === "live" && !wasLive) loadTurns();
     wasLive = st === "live";

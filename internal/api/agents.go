@@ -216,6 +216,7 @@ func (s *Server) RegisterAgents(o AgentsOptions) {
 	s.registerChats(o.Chat, Prefix+"/sites/{domain}", domainOf)
 	s.registerChats(o.Chat, Prefix+"/chat/middleware", func(*http.Request) (string, error) { return chat.Middleware, nil })
 	s.registerChatSites(o.Chat, Prefix+"/sites/{domain}")
+	s.registerChatThreads(o.Chat, Prefix+"/sites/{domain}")
 	s.registerChatRemote(o.Chat, Prefix+"/sites/{domain}")
 }
 
@@ -265,6 +266,30 @@ func (s *Server) registerChatSites(m *chat.Manager, base string) {
 				return nil, chatError(err)
 			}
 		}
+		// The sites are the group's, not one thread's (chat/threads.go):
+		// a thread that kept the old list would be a conversation of
+		// other sites under the same name. Each thread has companions of
+		// its own on the other nodes.
+		for _, other := range m.ThreadNames(name) {
+			if other == name {
+				continue
+			}
+			if _, err := m.SetSites(other, body.Sites); err != nil {
+				return nil, chatError(err)
+			}
+			if body.Remote == nil {
+				continue
+			}
+			groups, _ := chat.CleanRemote(*body.Remote)
+			oc, _ := m.Conversation(other)
+			theirs, err := s.companions(r.Context(), other, oc.Title, groups, oc.Remote)
+			if err != nil {
+				return nil, err
+			}
+			if err := m.SetRemote(other, theirs); err != nil {
+				return nil, chatError(err)
+			}
+		}
 		if remote == nil {
 			remote = m.Remote(name)
 		}
@@ -272,6 +297,75 @@ func (s *Server) registerChatSites(m *chat.Manager, base string) {
 			remote = []chat.RemoteSites{}
 		}
 		return map[string]any{"sites": sites, "remote": remote}, nil
+	})
+}
+
+// registerChatThreads is the threads of a conversation of several sites
+// (chat/threads.go): another one on the same sites, and closing one.
+func (s *Server) registerChatThreads(m *chat.Manager, base string) {
+	s.Handle("POST", base+"/chats/{id}/threads", "Open another thread of a conversation of several sites (body: title?): a new conversation kept in the same site, on the same sites, with a companion of its own on each other node → {name, id}", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		domain, err := domainOf(r)
+		if err != nil {
+			return nil, err
+		}
+		name := chat.Name(domain, r.PathValue("id"))
+		conv, err := m.Conversation(name)
+		if err != nil || r.PathValue("id") == "" {
+			return nil, Errorf(http.StatusNotFound, "no such conversation")
+		}
+		var body struct {
+			Title string `json:"title"`
+		}
+		if r.ContentLength != 0 {
+			if err := ReadJSON(r, &body); err != nil {
+				return nil, err
+			}
+		}
+		// As when opening one: a delegate talks to the agents of every
+		// site it reaches, and the other nodes are the operator's.
+		if c := auth.FromContext(r.Context()); c.Delegate() && (!delegateReaches(c, r, conv.Sites) || len(conv.Remote) > 0) {
+			return nil, Errorf(http.StatusForbidden, "your access does not include talking to the agents of every one of those sites")
+		}
+		made, err := m.NewThread(name, body.Title)
+		if err != nil {
+			return nil, chatError(err)
+		}
+		if len(conv.Remote) > 0 {
+			// A companion follows one conversation's turns: the new
+			// thread gets its own on each node, on the same sites.
+			groups := make([]chat.RemoteSites, 0, len(conv.Remote))
+			for _, g := range conv.Remote {
+				groups = append(groups, chat.RemoteSites{Node: g.Node, NodeName: g.NodeName, Sites: g.Sites})
+			}
+			remote, err := s.companions(r.Context(), made, body.Title, groups, nil)
+			if err == nil {
+				err = m.SetRemote(made, remote)
+			}
+			if err != nil {
+				_ = m.Delete(made)
+				if _, ok := err.(*Error); ok {
+					return nil, err
+				}
+				return nil, chatError(err)
+			}
+		}
+		_, id, _ := strings.Cut(made, "#")
+		WriteJSON(w, http.StatusCreated, map[string]string{"name": made, "id": id})
+		return Handled, nil
+	})
+	s.Handle("DELETE", base+"/chats/{id}/thread", "Close one thread of a conversation of several sites that has others: it is forgotten with its attachments, the others go on (409 while it is at work)", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		domain, err := domainOf(r)
+		if err != nil {
+			return nil, err
+		}
+		name := chat.Name(domain, r.PathValue("id"))
+		if _, err := m.Conversation(name); err != nil || r.PathValue("id") == "" {
+			return nil, Errorf(http.StatusNotFound, "no such conversation")
+		}
+		if err := m.DeleteThread(name); err != nil {
+			return nil, chatError(err)
+		}
+		return OK, nil
 	})
 }
 
@@ -652,7 +746,7 @@ func chatError(err error) error {
 		return Errorf(http.StatusNotFound, "%s", msg)
 	case errors.Is(err, chat.ErrNoCompact):
 		return Errorf(http.StatusBadRequest, "%s", msg)
-	case errors.Is(err, chat.ErrSites):
+	case errors.Is(err, chat.ErrSites), errors.Is(err, chat.ErrThread):
 		return Errorf(http.StatusBadRequest, "%s", msg)
 	case msg == "empty message":
 		return Errorf(http.StatusBadRequest, "%s", msg)
