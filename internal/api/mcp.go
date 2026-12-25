@@ -106,7 +106,10 @@ func (s *Server) dispatch(r *http.Request, node, method, path string, body any) 
 		path = "/nodes/" + url.PathEscape(id) + "/api" + path
 	}
 	var rd io.Reader
-	if body != nil {
+	raw, isRaw := body.([]byte)
+	if isRaw {
+		rd = bytes.NewReader(raw)
+	} else if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
 			return 0, nil, err
@@ -118,7 +121,9 @@ func (s *Server) dispatch(r *http.Request, node, method, path string, body any) 
 		return 0, nil, err
 	}
 	req.Header.Set("Accept", "application/json")
-	if body != nil {
+	if isRaw {
+		req.Header.Set("Content-Type", "application/octet-stream")
+	} else if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if a := r.Header.Get("Authorization"); a != "" {
@@ -435,7 +440,7 @@ func (s *Server) mcpHandle(r *http.Request, m rpcMsg, out *mcpOut) rpcMsg {
 
 const mcpInstructions = `The Middleware runs websites, each in its own process, on one or more nodes (machines) of a network. Every site has conversations with an AI agent that works inside that site's folder: that agent writes the code, deploys and restarts the site.
 
-To get work done on a site, talk to its agent: start_conversation (a new one) or send_message (an existing one); both follow the agent's turn and return its answer, streaming progress while it works. Each call follows the turn for under a minute; if the answer is not back when it returns, call wait_for_answer, again and again, until it is: a turn that builds something takes several minutes. list_conversations shows the live conversations of every node; read_conversation reads one.
+To do a site's work yourself, where you are, and have the house only put it online: create_site (template static for a plain site), then write_files (or ship_link for a whole folder from a shell), run_command for an install, restart_site for a site with a process. To have the site's own agent do it instead, talk to it: start_conversation (a new one) or send_message (an existing one); both follow the agent's turn and return its answer, streaming progress while it works. Each call follows the turn for under a minute; if the answer is not back when it returns, call wait_for_answer, again and again, until it is: a turn that builds something takes several minutes. list_conversations shows the live conversations of every node; read_conversation reads one.
 
 Before creating a site, call network to see the nodes, their sites and their resources. If the user named a node, use it. If not, choose the one network recommends (online, most headroom) and say which you chose. api_routes and api_call reach everything else the panel can do, on any node.`
 
@@ -571,7 +576,7 @@ func init() {
 			Description: "One site in full, its manifest included.",
 			Schema:      schema([]string{"site"}, "node", nodeProp, "site", siteProp), Annotations: readOnly, Run: mcpGetSite},
 		{Name: "create_site", Title: "Create a site",
-			Description: `Create a site on a node. The user's choice of node always wins; without one, pass node "auto" to put it on the node network recommends. template is one of static, node, go, docker, fastapi, django, php, astro, project (a project answers no hostname); repository (owner/name) builds it from a GitHub repository when the GitHub module is on. Afterwards, start_conversation on the new site to have its agent build what the user wants.`,
+			Description: `Create a site on a node. The user's choice of node always wins; without one, pass node "auto" to put it on the node network recommends. template is one of static, node, go, docker, fastapi, django, php, astro, project (a project answers no hostname); repository (owner/name) builds it from a GitHub repository when the GitHub module is on. Afterwards either do the work yourself and ship the files (write_files, or ship_link for a whole folder from a shell), or start_conversation on the new site to have its agent build it.`,
 			Schema: schema([]string{"domain"}, "node", strProp(`The node (name or id), or "auto" for the one with the most headroom. Leave out for the node this panel runs on.`),
 				"domain", strProp("The site's domain (example.com) or a project's name (no dot)."),
 				"template", strProp("static, node, go, docker, fastapi, django, php, astro or project."),
@@ -603,6 +608,36 @@ func init() {
 		{Name: "stop_turn", Title: "Stop the agent",
 			Description: "Stop the turn a conversation's agent is working on; what it said is kept.",
 			Schema:      schema([]string{"site"}, "node", nodeProp, "site", siteProp, "id", idProp), Annotations: maybeBoth, Run: mcpStop},
+		{Name: "list_files", Title: "List a site's files",
+			Description: "A folder of a site: names, sizes, folders.",
+			Schema:      schema([]string{"site"}, "node", nodeProp, "site", siteProp, "path", strProp("The folder, from the site's own (default).")), Annotations: readOnly, Run: mcpListFiles},
+		{Name: "read_file", Title: "Read a site's file",
+			Description: "A file of a site, as text (base64 when it is not text).",
+			Schema:      schema([]string{"site", "path"}, "node", nodeProp, "site", siteProp, "path", strProp("The file, from the site's folder: public/index.html")), Annotations: readOnly, Run: mcpReadFile},
+		{Name: "write_files", Title: "Write files into a site",
+			Description: "Write files into a site's folder (folders made as needed), each replacing what was there whole, so the site never serves half a file; a static site serves them at once, a site with a process takes them on restart (restart: true, or restart_site). For the work you do yourself: the house only takes the files and puts them online. A big file goes in pieces over several calls (offset = bytes sent before, done false but on the last). The site's site.json is checked as a manifest. For a whole folder on disk, ship_link is one request instead.",
+			Schema: schema([]string{"site", "files"}, "node", nodeProp, "site", siteProp,
+				"files", map[string]any{"type": "array", "description": "The files.", "items": map[string]any{"type": "object", "required": []string{"path", "content"}, "properties": map[string]any{
+					"path":     strProp("Where it goes, from the site's folder: public/index.html"),
+					"content":  strProp("The content: text, or base64 with encoding base64."),
+					"encoding": strProp("text (default) or base64, for a binary file."),
+					"offset":   map[string]any{"type": "number", "description": "For a file in pieces: the bytes of it already sent (0 starts it)."},
+					"done":     map[string]any{"type": "boolean", "description": "For a file in pieces: false on every piece but the last (default true)."},
+				}}},
+				"restart", map[string]any{"type": "boolean", "description": "Restart the site once the files are in."}),
+			Annotations: writes, Run: mcpWriteFiles},
+		{Name: "delete_files", Title: "Delete files of a site",
+			Description: "Delete files or folders (with everything in them) of a site. Never the site's folder or its site.json. Ask the user first for anything you did not write.",
+			Schema:      schema([]string{"site", "paths"}, "node", nodeProp, "site", siteProp, "paths", map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Paths from the site's folder."}), Annotations: maybeBoth, Run: mcpDeleteFiles},
+		{Name: "ship_link", Title: "Link to ship a folder",
+			Description: "A link, good for an hour, that lays a whole folder over the site's in one request, and the shell command that sends it (tar | curl). For an app with the folder on disk and a shell that reaches the panel (Claude Code): far cheaper than write_files for many or big files. What the folder carries replaces the site's files of the same name; the rest stays.",
+			Schema:      schema([]string{"site"}, "node", nodeProp, "site", siteProp, "path", strProp("A folder of the site to lay it in; the site's own by default."), "restart", map[string]any{"type": "boolean", "description": "Restart the site after each shipment."}), Annotations: writes, Run: mcpShipLink},
+		{Name: "restart_site", Title: "Restart a site",
+			Description: "A new generation of the site takes over, with its files and manifest as they are now; the old one keeps answering until the new one does.",
+			Schema:      schema([]string{"site"}, "node", nodeProp, "site", siteProp), Annotations: writes, Run: mcpRestartSite},
+		{Name: "run_command", Title: "Run a command in a site",
+			Description: "Run a shell command where the site runs (its folder, environment, container if it has one): an install, a build, a migration. Under a minute, since the app cuts a tool call at 60 seconds; build anything longer before writing or shipping the files.",
+			Schema:      schema([]string{"site", "command"}, "node", nodeProp, "site", siteProp, "command", strProp("The command, run by sh."), "service", strProp("For a site with services, which one.")), Annotations: maybeBoth, Run: mcpRunCommand},
 		{Name: "api_routes", Title: "What the panel can do",
 			Description: "Every route of the panel's API with what it does (filter by a word: sites, backups, tasks, logs…), for api_call.",
 			Schema:      schema(nil, "filter", strProp("Only routes whose path or description has this word.")), Annotations: readOnly, Run: mcpRoutes},
