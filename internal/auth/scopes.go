@@ -43,6 +43,9 @@ var scopeRoutes = map[string][]string{
 	},
 	"deploy": {
 		"POST /api/v1/sites/{domain}/deploy",
+		// A folder made elsewhere laid over the site's: a deploy whose
+		// build happened on the caller's machine.
+		"POST /api/v1/sites/{domain}/ship",
 	},
 	// exec is a one-off command where the site runs, inside its container
 	// or a service's: what a site's turn needs for a docker site, whose

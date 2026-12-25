@@ -131,6 +131,8 @@ type Server struct {
 	publisher *publish.Publisher
 	// ports, when set, is the sites' public ports (ports.go).
 	ports *PortsOptions
+	// ships are the ship links handed out (ship.go).
+	ships shipLinks
 	// crew is the operator's crew (RegisterCrew sets it).
 	crew *crew.Crew
 	// reach, when set, is the other sites a conversation works on beside
@@ -245,6 +247,7 @@ func New(opts Options) *Server {
 	s.registerPages()
 	s.registerDocs()
 	s.registerMCP()
+	s.registerShip()
 	s.Handle("GET", Prefix+"/openapi.json", "The OpenAPI description of every registered route", s.openAPI)
 	s.Public("GET", Prefix+"/openapi.json")
 	return s

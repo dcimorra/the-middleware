@@ -117,6 +117,8 @@ var permRoutes = map[string][]string{
 		"DELETE " + siteBase + "/file",
 		"POST " + siteBase + "/dirs",
 		"POST " + siteBase + "/upload",
+		// A folder laid over the site's: what /upload does file by file.
+		"POST " + siteBase + "/ship",
 		"POST " + siteBase + "/deploy",
 		"POST " + siteBase + "/exec",
 		// The database browser: what the site keeps, read where it is.
@@ -183,6 +185,8 @@ var permRoutes = map[string][]string{
 // delegate who could move a site would learn the nodes; one who could
 // rename it could take a name that is not theirs.
 var ownerOnly = []string{
+	// A ship link is a door without a session: the operator's to open.
+	"POST " + siteBase + "/ship/link",
 	"DELETE " + siteBase,
 	"POST " + siteBase + "/rename",
 	"POST " + siteBase + "/names/{name}/main",

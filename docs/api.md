@@ -181,6 +181,10 @@ A site object:
 | DELETE | `/sites/{domain}/file` | `?path=…` → `{ok}`; a file, or a folder with everything in it. A link is removed as a link. Never the site folder or its `site.json` (403). Permission `code` |
 | POST | `/sites/{domain}/dirs` | `?path=…` → `{ok}`; a folder and the missing ones above it (409 if the name is taken). Permission `code` |
 | POST | `/sites/{domain}/upload` | `?path=…&offset=N&done=1`, raw body → `{name, size, mtime?}`; a file of up to 8 GB in pieces (a tunnel refuses a request over 100 MB): `offset` is the bytes already sent (0 starts anew; a piece that does not start where the upload ends is 409), `done=1` on the last. The bytes go to a hidden `.~<name>.upload` beside the target and take its name in one rename when the last piece is in. Not the root `site.json`. Permission `code` |
+| POST | `/sites/{domain}/ship` | `?path=…&restart=1`, raw body: a `.tar.gz` → `{files, dirs, bytes, skipped?, manifest?, restarted?, restart_error?}`; a folder made elsewhere laid over the site's (or over `path`, made if missing). What the archive carries replaces what is there under the same name, in one rename per file; the rest stays (runtime data). Links in the archive are left out; nothing lands outside the site, by its paths or through a link already in it. A `site.json` at its root is checked as every manifest write (422 and the old one kept if refused). Permission `code`; scope `deploy` |
+| POST | `/sites/{domain}/ship/link` | `?path=…&restart=1` → `{id, domain, expires, path}`: a link, `path` being `/ship/{id}?token=…` under `/api/v1`, that ships into the site for an hour without a session, as many times as needed: `tar czf - . \| curl --data-binary @- <link>`. Owner only |
+| POST | `/ship/{id}` | `?token=`, raw body: a `.tar.gz` → as `/sites/{domain}/ship`, without a session, with the link's site, path and restart. Anything else is 404 |
+| POST | `/nodes/{node}/ship/{id}` | `?token=` → the same for a link made on another node of the network, through this one, without a session |
 | GET | `/sites/{domain}/specs` | the project's OpenSpec folder → `{enabled, initialized, changes: [{id, title, why, done, total, files, updated}], archived: [{id, date, path}], specs: [{path, capability, title, requirements}]}` |
 | POST | `/sites/{domain}/specs/init` | `openspec init` in the folder (409 with the module off; refused for a site that serves its whole folder) → `{ok, output}` |
 | POST | `/sites/{domain}/deploy` | → `{ok, build}` (runs `deploy.github.build`, writes the pointer); `{ok, via: "github"}` when the github module is enabled and the manifest has `deploy.github`: the module's runner fetches the repository first and answers at once, progress on `/events/stream` as `deploy.*` |
@@ -835,7 +839,15 @@ the call, and the answer is the result), `wait_for_answer` (each of
 the three follows a turn for 45 seconds by default and 50 at most,
 counted from the call's arrival, because the Claude apps cut a tool call
 at 60 whatever progress arrives; a longer turn is followed with one
-`wait_for_answer` after another), `stop_turn`,
+`wait_for_answer` after another), `stop_turn`, `list_files`,
+`read_file`, `write_files` (each file through `/upload`, so it takes its
+name whole; a big one in pieces with `offset` and `done`; `site.json`
+through `PUT /file`, checked), `delete_files`, `restart_site`,
+`run_command` (`/exec`, cut at what is left of the 50 seconds),
+`ship_link` (a `/ship/link` and the `tar | curl` command that uses it:
+an app with the folder on disk sends it in one request instead of
+through its context), so an app does a site's work itself and the house
+only puts it online,
 and `api_routes` / `api_call` for any other route, on any node. A tool is
 a call to this API made in-process with the caller's own token, through
 `/nodes/{id}/api/…` for another node: it may do what the token may do and
