@@ -80,6 +80,9 @@ func newHouseWith(t *testing.T, configure func(*inbound.Hook), sites ...string) 
 	// a site that echoes what it was told.
 	hook.Handler = hook.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, "site="+r.Host+" proto="+r.Header.Get("X-Forwarded-Proto"))
+		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/.well-known/") || strings.HasPrefix(r.URL.Path, "/oauth/") {
+			io.WriteString(w, " path="+r.URL.Path+" base="+r.Header.Get(inbound.BaseHeader))
+		}
 	}))
 	if configure != nil {
 		configure(hook)

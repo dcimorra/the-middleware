@@ -182,11 +182,22 @@ func (h *Hook) Wrap(next http.Handler) http.Handler {
 			pages.Write(w, r, "unknown", http.StatusNotFound)
 			return
 		}
+		keyed := false
+		if h.isPanel(host) {
+			// Only this hook says where the key was in the address: a
+			// client that sends the header itself is not believed.
+			r.Header.Del(BaseHeader)
+			var ok bool
+			if r, keyed, ok = h.keyInPath(r); !ok {
+				pages.Write(w, r, "unknown", http.StatusNotFound)
+				return
+			}
+		}
 		if h.isPanel(host) && !h.panelAllows(r, door) {
 			pages.Write(w, r, "unknown", http.StatusNotFound)
 			return
 		}
-		if h.isPanel(host) && h.panelKeyGate(w, r) {
+		if h.isPanel(host) && !keyed && h.panelKeyGate(w, r) {
 			return
 		}
 		// After the gates: a panel kept hidden answers as a name nobody

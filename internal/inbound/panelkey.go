@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"strings"
 	"time"
 
 	"github.com/dcimorra/the-middleware/internal/edge"
@@ -32,6 +33,14 @@ import (
 
 // PanelKeyParam is the query parameter that carries the key.
 const PanelKeyParam = "access-token"
+
+// PanelKeyHeader carries the key for a program that calls the API.
+const PanelKeyHeader = "X-Panel-Key"
+
+// BaseHeader tells the panel the key was in the address, as the prefix
+// the request came under ("/k/<key>"), so that the addresses it gives
+// back (an OAuth issuer, a consent form) keep it. Set only by this hook.
+const BaseHeader = "X-Middleware-Base"
 
 // PanelKeyCookie holds the key in the browser that presented it.
 const PanelKeyCookie = "mw_panel_key"
@@ -120,6 +129,11 @@ func (h *Hook) panelKeyGate(w http.ResponseWriter, r *http.Request) bool {
 	if c, err := r.Cookie(PanelKeyCookie); err == nil && k.matches(c.Value) {
 		return false
 	}
+	// A program brings it in a header: it keeps no cookie and follows
+	// no redirect, and a key in its address would be in every log line.
+	if k.matches(r.Header.Get(PanelKeyHeader)) {
+		return false
+	}
 	q := r.URL.Query()
 	if key := q.Get(PanelKeyParam); key != "" && k.matches(key) {
 		KeyCookie(w, r, key)
@@ -138,6 +152,46 @@ func (h *Hook) panelKeyGate(w http.ResponseWriter, r *http.Request) bool {
 	}
 	pages.Write(w, r, "unknown", http.StatusNotFound)
 	return true
+}
+
+// keyInPath takes the key out of an address that carries it as a path
+// prefix, /k/<key>/…, or after an OAuth discovery name,
+// /.well-known/oauth-…/k/<key>/… (RFC 8414 and 9728 put the issuer's path
+// there). A connector of an AI app is given one address and nothing else:
+// no cookie survives between its calls, no header can be added to it and
+// a redirect to drop ?access-token would turn its POST into a GET. So the
+// key goes in the path, where every address the client derives from it
+// keeps it too, and the API token still goes in Authorization: two
+// secrets, as with a browser. keyed says the key was there and right;
+// ok false is a prefix with a wrong key, or with no key set, which
+// answers as a name nobody serves.
+func (h *Hook) keyInPath(r *http.Request) (out *http.Request, keyed, ok bool) {
+	var before, seg, after string
+	if rest, has := strings.CutPrefix(r.URL.Path, "/k/"); has {
+		seg, after, _ = strings.Cut(rest, "/")
+		after = "/" + after
+	} else if rest, has := strings.CutPrefix(r.URL.Path, "/.well-known/"); has {
+		name, tail, _ := strings.Cut(rest, "/")
+		t, has := strings.CutPrefix(tail, "k/")
+		if !has || !strings.HasPrefix(name, "oauth-") {
+			return r, false, true
+		}
+		before = "/.well-known/" + name
+		seg, after, _ = strings.Cut(t, "/")
+		if after != "" {
+			after = "/" + after
+		}
+	} else {
+		return r, false, true
+	}
+	if !h.file.get().PanelKey.matches(seg) {
+		return r, false, false
+	}
+	r2 := r.Clone(r.Context())
+	r2.URL.Path, r2.URL.RawPath = before+after, ""
+	r2.RequestURI = r2.URL.RequestURI()
+	r2.Header.Set(BaseHeader, "/k/"+seg)
+	return r2, true, true
 }
 
 // KeyCookie gives the browser the key, so the panel stays open to it.

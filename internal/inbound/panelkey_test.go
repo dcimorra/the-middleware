@@ -117,3 +117,59 @@ func TestThePanelKeyLeavesTheMachineItself(t *testing.T) {
 		t.Fatal("state says off")
 	}
 }
+
+// An AI app's connector is given one address and keeps no cookie: the key
+// goes in its path, crossed here through the public 443. The hook takes it
+// out and says where it was, so the panel gives addresses that keep it;
+// after an OAuth discovery name too, where the issuer's path goes. A
+// wrong key, or a header a client wrote itself, opens nothing; a program
+// may bring the key in X-Panel-Key instead.
+func TestThePanelKeyInAnAddressPathReachesThePanelWithoutIt(t *testing.T) {
+	h := newHouse(t, "site.test")
+	key, err := inbound.SetPanelKey(h.root, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := h.client(false)
+	for path, want := range map[string]string{
+		"/k/" + key + "/api/v1/mcp":                                      "path=/api/v1/mcp base=/k/" + key,
+		"/.well-known/oauth-authorization-server/k/" + key:               "path=/.well-known/oauth-authorization-server base=/k/" + key,
+		"/.well-known/oauth-protected-resource/k/" + key + "/api/v1/mcp": "path=/.well-known/oauth-protected-resource/api/v1/mcp base=/k/" + key,
+		"/k/" + key + "/oauth/token":                                     "path=/oauth/token base=/k/" + key,
+	} {
+		if resp, body := get(t, c, "https://panel.test"+path); resp.StatusCode != 200 || !strings.Contains(body, want) {
+			t.Errorf("%s: %d %q, want %q", path, resp.StatusCode, body, want)
+		}
+	}
+	for _, path := range []string{"/k/wrong/api/v1/mcp", "/.well-known/oauth-authorization-server/k/wrong", "/api/v1/mcp", "/k/"} {
+		if resp, body := get(t, c, "https://panel.test"+path); resp.StatusCode != http.StatusNotFound || strings.Contains(body, "site=") {
+			t.Errorf("%s: %d %q", path, resp.StatusCode, body)
+		}
+	}
+	req, _ := http.NewRequest("GET", "https://panel.test/api/v1/sites", nil)
+	req.Header.Set(inbound.PanelKeyHeader, key)
+	req.Header.Set(inbound.BaseHeader, "/k/forged")
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || !strings.Contains(string(body), "path=/api/v1/sites base=") || strings.Contains(string(body), "forged") {
+		t.Fatalf("with the header: %d %q", resp.StatusCode, body)
+	}
+	req.Header.Set(inbound.PanelKeyHeader, "wrong")
+	if resp, err := c.Do(req); err != nil || resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("a wrong header: %v %v", resp, err)
+	}
+	// With no key set, a prefix is a key that is wrong.
+	if _, err := inbound.SetPanelKey(h.root, false); err != nil {
+		t.Fatal(err)
+	}
+	if resp, _ := get(t, c, "https://panel.test/k/"+key+"/api/v1/mcp"); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("a prefix with no key set: %d", resp.StatusCode)
+	}
+	if resp, body := get(t, c, "https://panel.test/api/v1/mcp"); resp.StatusCode != 200 || !strings.Contains(body, "base= ") && !strings.HasSuffix(body, "base=") {
+		t.Fatalf("no key, plain address: %d %q", resp.StatusCode, body)
+	}
+}

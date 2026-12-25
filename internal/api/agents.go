@@ -150,10 +150,16 @@ func (s *Server) RegisterAgents(o AgentsOptions) {
 	// The bar's list of conversations, open on every screen: the operator's
 	// way back to one without going node, site, chat and list. Not a
 	// delegate's route (auth.userRoutes): theirs names every site.
-	s.Handle("GET", Prefix+"/agents/recent", "The conversations last used on this node, the last first, of every site and of the house (?limit=15); beyond the limit, every one at work or waiting for an answer", func(w http.ResponseWriter, r *http.Request) (any, error) {
+	s.Handle("GET", Prefix+"/agents/recent", "The conversations last used on this node, the last first, of every site and of the house (?limit=15, ?limit=all for every one); beyond the limit, every one at work or waiting for an answer", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		limit := 15
 		if v, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && v > 0 && v <= 200 {
 			limit = v
+		}
+		// Every one: what an AI outside the house is given (mcp.go),
+		// which is asked for the conversations that are alive, not for
+		// the last few.
+		if r.URL.Query().Get("limit") == "all" {
+			limit = 0
 		}
 		return o.Chat.Recent(limit), nil
 	})
