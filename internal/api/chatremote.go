@@ -136,6 +136,11 @@ type peerAnswer struct {
 	Answer  string    `json:"answer,omitempty"`
 	Error   bool      `json:"error,omitempty"`
 	At      time.Time `json:"at,omitzero"`
+	// pending is a message the companion has and has not started on:
+	// between the POST that hands it over and the turn's start the
+	// conversation reads as idle with the message last. Taken as the end,
+	// an ask with ?wait= came back at once with no answer (seen in CI).
+	pending bool
 }
 
 // readPeer asks the companion how it is, and its last answer once it ends.
@@ -150,6 +155,8 @@ func readPeer(ctx context.Context, m *nodes.Mesh, x nodes.Member, peer string) (
 		last := c.Turns[len(c.Turns)-1]
 		if last.Role != "user" {
 			a.Answer, a.Error, a.At, a.TurnID = last.Text, last.Role == "error", last.At, last.ID
+		} else {
+			a.pending = true
 		}
 	}
 	return a, nil
@@ -162,7 +169,7 @@ func waitPeer(ctx context.Context, m *nodes.Mesh, x nodes.Member, peer string, w
 		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		a, err := readPeer(cctx, m, x, peer)
 		cancel()
-		if err != nil || (!a.Running && !a.Queued) || time.Now().After(deadline) {
+		if err != nil || (!a.Running && !a.Queued && !a.pending) || time.Now().After(deadline) {
 			return a, err
 		}
 		select {
@@ -229,6 +236,10 @@ func (s *Server) registerChatRemote(m *chat.Manager, base string) {
 		a, err := waitPeer(r.Context(), mesh, x, g.Peer, waitOf(r))
 		if err != nil {
 			return nil, remoteErr(x, err)
+		}
+		if a.pending {
+			// Not started yet is not done: the caller asks again.
+			a.Running = true
 		}
 		if a.Running || a.Queued {
 			a.Answer, a.Error, a.At = "", false, time.Time{}
