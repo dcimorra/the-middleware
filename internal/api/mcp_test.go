@@ -10,9 +10,14 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/dcimorra/the-middleware/internal/agent"
+	"github.com/dcimorra/the-middleware/internal/chat"
 	"github.com/dcimorra/the-middleware/internal/settings"
 )
 
@@ -353,5 +358,70 @@ func TestAnAIAppSignsInWithTheOperatorsApproval(t *testing.T) {
 	}
 	if res, list := f.call("GET", "/api/v1/auth/tokens", nil); res.StatusCode != 200 || !strings.Contains(text(list), `"AI: Claude"`) {
 		t.Fatalf("the token is not listed: %s", text(list))
+	}
+}
+
+// A Claude app cuts a tool call at 60 seconds and calls its outcome
+// unknown, whatever progress arrived: the first start_conversation from
+// claude.ai, asked to wait 540, was cut so while its turn ran. A call
+// that follows a turn returns "still at work" before that, however long
+// it was asked to wait, counting the time spent before the turn began,
+// and wait_for_answer then picks the answer up.
+func TestAToolThatFollowsATurnReturnsBeforeTheAppCutsIt(t *testing.T) {
+	if mcpWait >= 60*time.Second || mcpMaxWait >= 60*time.Second {
+		t.Fatalf("waits %v / %v reach the 60 s an AI app gives one tool call", mcpWait, mcpMaxWait)
+	}
+	late := &mcpCall{args: map[string]any{"wait_seconds": 540.0}, at: time.Now().Add(-10 * time.Second)}
+	if d := late.wait(); d > mcpMaxWait-10*time.Second || d < mcpMaxWait-11*time.Second {
+		t.Fatalf("a call 10 s old asked for 540 follows %v, want %v less those 10 s", d, mcpMaxWait)
+	}
+	if d := (&mcpCall{args: map[string]any{}, at: time.Now().Add(-time.Minute)}).wait(); d != 0 {
+		t.Fatalf("a call past its time follows %v more", d)
+	}
+
+	// The same through the server, with the limit shrunk to keep the test short.
+	defer func(w, m time.Duration) { mcpWait, mcpMaxWait = w, m }(mcpWait, mcpMaxWait)
+	mcpWait, mcpMaxWait = time.Second, 2*time.Second
+	f := newFixture(t).withToken()
+	openExternal(f)
+	release := make(chan struct{})
+	reg := agent.NewRegistry()
+	reg.Register(holdingProvider{key: "claude", release: release})
+	os.MkdirAll(filepath.Join(f.root, "sites", "a.test"), 0o755)
+	m := chat.New(chat.Options{Root: f.root, Bus: f.bus, Registry: reg, Limits: settings.Agents{MaxConcurrent: 4, DefaultProvider: "claude"}})
+	released := false
+	t.Cleanup(func() {
+		if !released {
+			close(release)
+		}
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline) && m.Running("a.test"); time.Sleep(20 * time.Millisecond) {
+		}
+	})
+	f.srv.RegisterAgents(AgentsOptions{Registry: reg, Chat: m})
+
+	began := time.Now()
+	_, out, _, _ := mcpRPC(t, f, f.token, "tools/call", map[string]any{"name": "start_conversation", "arguments": map[string]any{"site": "a.test", "text": "build a game", "wait_seconds": 540}})
+	took := time.Since(began)
+	answer, isErr := toolText(t, out)
+	if isErr || !strings.Contains(answer, "still at work") || !strings.Contains(answer, "wait_for_answer") {
+		t.Fatalf("start: %v %q", isErr, answer)
+	}
+	if took > mcpMaxWait+mcpPoll+time.Second {
+		t.Fatalf("start took %v asked for 540 s with a limit of %v", took, mcpMaxWait)
+	}
+	id := ""
+	for _, part := range strings.Split(strings.SplitN(answer, "\n", 2)[0], " · ") {
+		if v, ok := strings.CutPrefix(part, "id: "); ok {
+			id = v
+		}
+	}
+	if id == "" {
+		t.Fatalf("no id in %q", answer)
+	}
+	close(release)
+	released = true
+	_, out, _, _ = mcpRPC(t, f, f.token, "tools/call", map[string]any{"name": "wait_for_answer", "arguments": map[string]any{"site": "a.test", "id": id, "wait_seconds": 540}})
+	if s, isErr := toolText(t, out); isErr || !strings.Contains(s, "ok") || strings.Contains(s, "still at work") {
+		t.Fatalf("wait: %v %q", isErr, s)
 	}
 }

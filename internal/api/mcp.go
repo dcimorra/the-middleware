@@ -40,11 +40,17 @@ const mcpProtocol = "2025-06-18"
 var mcpProtocols = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
 
 // mcpWait is how long a tool that talks to an agent follows its turn
-// before it answers "still working": under the few minutes an AI app
-// keeps one tool call open. mcpMaxWait is what the caller may ask for.
-const (
-	mcpWait    = 240 * time.Second
-	mcpMaxWait = 540 * time.Second
+// before it answers "still working", counted from the moment the call
+// arrived; mcpMaxWait is the most a caller may ask for. Both stay under
+// the 60 seconds the Claude apps give one tool call: they used to be 240
+// and 540, on the belief that progress notifications kept a call open,
+// and the first real start_conversation from claude.ai was cut at 60 s
+// with its outcome "unknown" though the turn had started. A turn longer
+// than this is followed with wait_for_answer, one short call after
+// another. Raising them again breaks every claude.ai and Claude Code user.
+var (
+	mcpWait    = 45 * time.Second
+	mcpMaxWait = 50 * time.Second
 )
 
 // mcpPoll is how often a turn being followed is read: the same reading
@@ -415,7 +421,7 @@ func (s *Server) mcpHandle(r *http.Request, m rpcMsg, out *mcpOut) rpcMsg {
 		if p.Arguments == nil {
 			p.Arguments = map[string]any{}
 		}
-		text, err := tool.Run(&mcpCall{s: s, r: r, out: out, args: p.Arguments})
+		text, err := tool.Run(&mcpCall{s: s, r: r, out: out, args: p.Arguments, at: time.Now()})
 		if err != nil {
 			ans.Result = map[string]any{"content": []any{map[string]any{"type": "text", "text": err.Error()}}, "isError": true}
 			return ans
@@ -429,7 +435,7 @@ func (s *Server) mcpHandle(r *http.Request, m rpcMsg, out *mcpOut) rpcMsg {
 
 const mcpInstructions = `The Middleware runs websites, each in its own process, on one or more nodes (machines) of a network. Every site has conversations with an AI agent that works inside that site's folder: that agent writes the code, deploys and restarts the site.
 
-To get work done on a site, talk to its agent: start_conversation (a new one) or send_message (an existing one); both follow the agent's turn and return its answer, streaming progress while it works. If an answer is not back when the call returns, call wait_for_answer. list_conversations shows the live conversations of every node; read_conversation reads one.
+To get work done on a site, talk to its agent: start_conversation (a new one) or send_message (an existing one); both follow the agent's turn and return its answer, streaming progress while it works. Each call follows the turn for under a minute; if the answer is not back when it returns, call wait_for_answer, again and again, until it is: a turn that builds something takes several minutes. list_conversations shows the live conversations of every node; read_conversation reads one.
 
 Before creating a site, call network to see the nodes, their sites and their resources. If the user named a node, use it. If not, choose the one network recommends (online, most headroom) and say which you chose. api_routes and api_call reach everything else the panel can do, on any node.`
 
@@ -447,6 +453,10 @@ type mcpCall struct {
 	r    *http.Request
 	out  *mcpOut
 	args map[string]any
+	// at is when the call arrived: the wait is counted from it, so the
+	// time spent reading and sending before following a turn comes out
+	// of it instead of pushing the answer past the client's limit.
+	at time.Time
 }
 
 func (c *mcpCall) str(k string) string {
@@ -538,7 +548,7 @@ var (
 	nodeProp  = strProp("The node (its name or id) the site is on; leave out for the node this panel runs on. list_conversations and network say which node holds what.")
 	siteProp  = strProp(`The site's domain (or a project's name); "middleware" is the house's own conversation, about the installation itself.`)
 	idProp    = strProp("The conversation's id, as list_conversations gives it; leave out for the site's first conversation.")
-	waitProp  = map[string]any{"type": "number", "description": "How many seconds to follow the agent's turn before returning (default 240, at most 540). Whatever is not back by then, wait_for_answer reads."}
+	waitProp  = map[string]any{"type": "number", "description": "How many seconds to follow the agent's turn before returning (default 45, at most 50: an AI app cuts a tool call at 60). Whatever is not back by then, call wait_for_answer again to keep following it."}
 	readOnly  = map[string]any{"readOnlyHint": true, "openWorldHint": false}
 	writes    = map[string]any{"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
 	maybeBoth = map[string]any{"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false}
@@ -1048,7 +1058,11 @@ func describe(l chat.Live) string {
 
 func (c *mcpCall) wait() time.Duration {
 	d := time.Duration(c.num("wait_seconds", mcpWait.Seconds()) * float64(time.Second))
-	return min(max(d, 0), mcpMaxWait)
+	d = min(max(d, 0), mcpMaxWait)
+	if !c.at.IsZero() {
+		d -= time.Since(c.at)
+	}
+	return max(d, 0)
 }
 
 // follow reads the conversation at p until its agent is no longer at
