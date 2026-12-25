@@ -217,6 +217,13 @@ type Conversation struct {
 	// companion of.
 	Remote  []RemoteSites `json:"remote,omitempty"`
 	Partner *Partner      `json:"partner,omitempty"`
+	// Thread is, on a thread of a conversation of several sites opened
+	// beside another (threads.go), the id of the group's first one; empty
+	// on that first one and on every other conversation.
+	Thread string `json:"thread,omitempty"`
+	// Threads are the threads of its group, filled by History for a
+	// conversation of several sites; not stored.
+	Threads []Summary `json:"threads,omitempty"`
 	// Hidden keeps it out of the panel's list; it is still kept, costed
 	// and readable by its name.
 	Hidden    bool   `json:"hidden,omitempty"`
@@ -730,6 +737,9 @@ func (m *Manager) History(domain string) (Conversation, error) {
 		c.Queued = append([]Queued(nil), r.queued...)
 	}
 	m.mu.Unlock()
+	if c.ID != "" && c.Partner == nil && (len(c.Sites) > 0 || len(c.Remote) > 0) {
+		c.Threads = m.Threads(domain)
+	}
 	return c, nil
 }
 
@@ -746,7 +756,7 @@ func (m *Manager) load(name string) Conversation {
 }
 
 func (m *Manager) save(c Conversation) error {
-	c.Running, c.Compacting = false, false
+	c.Running, c.Compacting, c.Threads = false, false, nil
 	return fsx.WriteJSON(m.file(Name(c.Domain, c.ID)), c, 0o600)
 }
 

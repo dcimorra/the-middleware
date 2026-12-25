@@ -2768,6 +2768,41 @@ button.site-chip.add:hover, button.site-chip.add:focus-visible { border-color: v
 .multi-pick-title { flex: 1; min-width: 0; }
 .chat-sites { width: 100%; max-width: var(--chat-col); margin: 0 auto 6px; padding: 6px 2px; font-size: 13px; color: var(--text-2); }
 .chat-sites[hidden] { display: none; }
+/* The threads of a conversation of several sites: one row of tabs that
+   scrolls sideways on a phone rather than wrapping into three. */
+.chat-threads { display: flex; align-items: flex-start; gap: 8px; width: 100%; max-width: var(--chat-col); margin: -2px auto 8px; padding: 4px 2px 8px; border-bottom: 1px solid var(--border); font-size: 13px; color: var(--text-2); }
+.chat-threads[hidden] { display: none; }
+.chat-threads-label { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 32px; }
+.chat-threads-label .ico { color: var(--accent); }
+.chat-threads-list { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; padding: 2px; }
+.chat-thread-wrap { position: relative; display: inline-flex; align-items: center; flex: none; max-width: 240px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); transition: border-color .15s, background .15s; }
+.chat-thread-wrap:hover { border-color: var(--border-strong); }
+.chat-thread-wrap.on { border-color: var(--accent); background: var(--accent-soft); }
+.chat-thread { display: inline-flex; align-items: center; gap: 7px; min-width: 0; padding: 4px 12px; border: 0; background: none; color: var(--text-2); font: inherit; font-size: 12.5px; cursor: pointer; }
+.chat-thread-wrap.on .chat-thread { color: var(--text); font-weight: 600; cursor: default; }
+.chat-thread-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-thread .dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--border-strong); }
+.chat-thread-wrap.on .chat-thread .dot { background: var(--accent); }
+.chat-thread .dot.live { background: var(--accent); animation: pulse 1s ease-in-out infinite; }
+.chat-thread .dot.ask { background: var(--warn); }
+.chat-thread-close { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-right: 4px; margin-left: -6px; flex: none; border: 0; border-radius: 50%; background: none; color: var(--text-2); cursor: pointer; opacity: .55; }
+.chat-thread-close:hover, .chat-thread-close:focus-visible { opacity: 1; background: var(--surface-2); color: var(--bad); }
+.chat-thread-new { display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 4px 11px; border: 1px dashed var(--border); border-radius: 999px; background: transparent; color: var(--text-2); font: inherit; font-size: 12.5px; cursor: pointer; }
+.chat-thread-new:hover, .chat-thread-new:focus-visible { border-color: var(--accent); color: var(--accent); }
+.chat-thread-new:disabled { opacity: .5; cursor: progress; }
+.chat-thread-new.edge { display: none; }
+@media (max-width: 640px) {
+  .chat-threads-list { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 10px, #000 calc(100% - 10px), transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 10px, #000 calc(100% - 10px), transparent 100%); padding: 2px 10px; }
+  .chat-threads-label > span { display: none; }
+  .chat-thread-new.inline { display: none; }
+  .chat-thread-new.edge { display: inline-flex; justify-content: center; width: 32px; height: 32px; padding: 0; }
+  .chat-thread-new.edge > span { display: none; }
+  .chat-thread-wrap { max-width: 170px; }
+}
+.multi-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.multi-name .multi-title { min-width: 0; }
+.multi-threads { display: inline-flex; align-items: center; gap: 3px; flex: none; padding: 0 7px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2); font-size: 11.5px; line-height: 18px; }
+.multi-threads .ico { color: var(--accent); }
 .chat-sites .ico { color: var(--accent); flex: none; }
 .multi-add { margin-left: auto; }
 .site-menu-item.multi-menu-item { display: none; }

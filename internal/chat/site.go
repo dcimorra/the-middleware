@@ -228,6 +228,12 @@ type Summary struct {
 	// Domain is set on one kept in another site, listed here because it
 	// works on this one too: the panel opens it there.
 	Domain string `json:"domain,omitempty"`
+	// Thread is the id of the first thread of its group (threads.go),
+	// empty on that one and on a conversation of no group.
+	Thread string `json:"thread,omitempty"`
+	// Threads is, on one kept in another site (Domain), how many threads
+	// its group has there: the group is listed once.
+	Threads int `json:"threads,omitempty"`
 }
 
 // summaryOf is a conversation as a list shows it. One written before
@@ -242,7 +248,7 @@ func (m *Manager) summaryOf(name string, c Conversation) Summary {
 // takes the manager's lock: scan reads files under its own.
 func summarize(name string, c Conversation) Summary {
 	_, id := split(name)
-	sm := Summary{Name: name, ID: id, Origin: c.Origin, Title: c.Title, Tools: c.Tools, Created: c.Created, Updated: c.Created, Turns: len(c.Turns), Hidden: c.Hidden, Sites: c.Sites, Remote: c.Remote, Partner: c.Partner, Pinned: c.Pinned, Cleared: c.Cleared}
+	sm := Summary{Name: name, ID: id, Origin: c.Origin, Title: c.Title, Tools: c.Tools, Created: c.Created, Updated: c.Created, Turns: len(c.Turns), Hidden: c.Hidden, Sites: c.Sites, Remote: c.Remote, Partner: c.Partner, Pinned: c.Pinned, Cleared: c.Cleared, Thread: c.Thread}
 	if sm.Origin == "" {
 		sm.Origin = OriginPanel
 	}
@@ -744,6 +750,9 @@ type askState struct {
 	remote       []RemoteSites
 	partner      *Partner
 	pinned, kept bool
+	// thread is the group a thread of a conversation of several sites
+	// belongs to (threads.go).
+	thread string
 	// What the bar's recent list needs, read with the rest: the origin
 	// (a site's own are not the operator's to come back to), how many
 	// turns and the last one's time, which is when it was last used.
@@ -786,6 +795,7 @@ func (m *Manager) scan() map[string]askState {
 			a.asking = c.Origin != OriginSite && c.Origin != OriginSingularity && len(c.Turns) > 0 && len(c.Turns[len(c.Turns)-1].Questions) > 0
 			a.sites, a.remote, a.partner = c.Sites, c.Remote, c.Partner
 			a.pinned, a.kept = c.Pinned, kept(c)
+			a.thread = c.Thread
 		}
 		m.asks[f] = a
 	}
@@ -990,6 +1000,10 @@ type MultiChat struct {
 	Sites   []string      `json:"sites"`
 	Remote  []RemoteSites `json:"remote,omitempty"`
 	Partner *Partner      `json:"partner,omitempty"`
+	// Threads is how many threads its group has (threads.go): the group
+	// is listed once, by its last used thread, and is at work or asking
+	// when any of them is.
+	Threads int `json:"threads,omitempty"`
 }
 
 // Multi is every conversation of several sites of this node, the last
@@ -997,6 +1011,7 @@ type MultiChat struct {
 func (m *Manager) Multi() []MultiChat {
 	all := m.scan()
 	out := []MultiChat{}
+	groups := map[string]MultiChat{}
 	m.mu.Lock()
 	for name, a := range all {
 		if (len(a.sites) == 0 && len(a.remote) == 0 && a.partner == nil) || a.origin == OriginSite {
@@ -1007,13 +1022,35 @@ func (m *Manager) Multi() []MultiChat {
 			continue
 		}
 		domain, id := split(name)
-		c := MultiChat{RecentChat: RecentChat{WaitingChat: WaitingChat{Name: name, Domain: domain, ID: id, Title: a.title, Updated: a.updated}, Turns: a.turns, Running: busy, Asking: a.asking && !busy, Pinned: a.pinned}, Sites: append([]string{}, a.sites...), Remote: a.remote, Partner: a.partner}
+		c := MultiChat{RecentChat: RecentChat{WaitingChat: WaitingChat{Name: name, Domain: domain, ID: id, Title: a.title, Updated: a.updated}, Turns: a.turns, Running: busy, Asking: a.asking && !busy, Pinned: a.pinned}, Sites: append([]string{}, a.sites...), Remote: a.remote, Partner: a.partner, Threads: 1}
 		if busy && r.started.After(c.Updated) {
 			c.Updated = r.started
 		}
-		out = append(out, c)
+		g := id
+		if a.thread != "" {
+			g = a.thread
+		}
+		key := Name(domain, g)
+		prev, ok := groups[key]
+		if !ok {
+			groups[key] = c
+			continue
+		}
+		// The group once, as its last used thread; at work, asking or a
+		// favourite when any of its threads is.
+		if c.Updated.After(prev.Updated) || (c.Updated.Equal(prev.Updated) && c.Name < prev.Name) {
+			prev, c = c, prev
+		}
+		prev.Threads += c.Threads
+		prev.Running = prev.Running || c.Running
+		prev.Asking = (prev.Asking || c.Asking) && !prev.Running
+		prev.Pinned = prev.Pinned || c.Pinned
+		groups[key] = prev
 	}
 	m.mu.Unlock()
+	for _, c := range groups {
+		out = append(out, c)
+	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Pinned != out[j].Pinned {
 			return out[i].Pinned
@@ -1037,7 +1074,7 @@ func (m *Manager) Including(domain string) []Summary {
 		}
 		for _, d := range c.Sites {
 			if d == domain {
-				out = append(out, Summary{Name: c.Name, ID: c.ID, Origin: OriginPanel, Title: c.Title, Updated: c.Updated, Turns: c.Turns, Running: c.Running, Sites: c.Sites, Domain: c.Domain, Pinned: c.Pinned})
+				out = append(out, Summary{Name: c.Name, ID: c.ID, Origin: OriginPanel, Title: c.Title, Updated: c.Updated, Turns: c.Turns, Running: c.Running, Sites: c.Sites, Domain: c.Domain, Pinned: c.Pinned, Threads: c.Threads})
 				break
 			}
 		}
