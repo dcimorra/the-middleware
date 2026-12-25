@@ -1516,6 +1516,8 @@ svg.dash-spark .mem { stroke: var(--warn); stroke-dasharray: 3 2; }
 .set-empty > .ico { margin-top: 1px; color: var(--text-3); }
 .set-empty strong { display: block; color: var(--text); font-weight: 550; }
 .set-switch-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.set-every { margin-top: 16px; }
+.set-every select { width: auto; min-width: 12rem; }
 .set-switch-field .hint { margin-left: 42px; }
 input.set-num, .card input.set-num { max-width: 180px; }
 

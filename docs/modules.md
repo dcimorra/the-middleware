@@ -14,11 +14,15 @@ credentials" deletes them.
 Binaries a module installs go under `modules/` inside the root, never into
 the system, so uninstalling middleware leaves no trace outside the root and
 the system package manager never fights with them. The agent CLIs are kept
-current on their own: once a day the installation asks npm for the latest
-release and, unless "Install newer releases automatically" is off in
-Settings, installs it (`middleware deps status|check|install`, `GET
-/api/v1/deps`). The container image ships them already; the daily check
-replaces the shipped copy in the volume when a newer one exists.
+current on their own: every `deps.every_hours` (a day unless set in
+Settings → Agents → External programs, from one hour to a month) the
+installation asks the registry for the latest release and, unless "Install
+newer releases automatically" is off, installs it (`middleware deps
+status|check|install`, `GET /api/v1/deps`). The container image ships them
+already; the check replaces the shipped copy in the volume when a newer one
+exists. A new CLI is often what brings a new model: Claude's aliases
+(`opus`, `sonnet`…) follow it on their own, and the panel's label for each
+is the model the last turn on it really ran, read from the CLI's init line.
 
 ```sh
 middleware modules list

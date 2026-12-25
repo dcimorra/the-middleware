@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"text/tabwriter"
+	"time"
 
 	"github.com/dcimorra/the-middleware/internal/app"
 	"github.com/dcimorra/the-middleware/internal/deps"
@@ -77,6 +78,13 @@ func buildModules(root string, bus *events.Bus, restart func(context.Context, st
 	dm.AutoUpdate = func() bool {
 		s, err := settings.Load(root)
 		return err == nil && s.Deps.AutoUpdateOn()
+	}
+	dm.Every = func() time.Duration {
+		s, err := settings.Load(root)
+		if err != nil {
+			return 0
+		}
+		return s.Deps.Every()
 	}
 	cf := cloudflare.New(mgr)
 	cf.Service = service

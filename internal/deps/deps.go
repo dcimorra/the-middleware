@@ -121,8 +121,11 @@ type Status struct {
 type Manager struct {
 	Root string
 	Bus  *events.Bus
-	// Interval between update checks; a day by default.
+	// Interval between update checks; a day by default. Every, when set,
+	// is read before each wait instead, so a change in the settings is
+	// the next wait's without a restart.
 	Interval time.Duration
+	Every    func() time.Duration
 	// AutoUpdate installs newer versions when the check finds them;
 	// otherwise the check only reports.
 	AutoUpdate func() bool
@@ -135,6 +138,8 @@ type Manager struct {
 	mu      sync.Mutex
 	last    map[string]Status
 	running bool
+	// lastRun is when the loop last checked; zero before the first.
+	lastRun time.Time
 }
 
 // New builds a manager for root.
@@ -620,8 +625,12 @@ func (m *Manager) latest(ctx context.Context, p Package) (string, error) {
 	return tags["latest"], nil
 }
 
-// Run checks once shortly after start and then every Interval. One at a
+// Run checks once shortly after start and then every interval. One at a
 // time; a check that overlaps the next is skipped.
+//
+// The wait is a minute's tick compared with the interval, not one sleep
+// of the whole interval: a sleep of a day started before the operator
+// set an hour would keep the day.
 func (m *Manager) Run(ctx context.Context) {
 	first := time.NewTimer(2 * time.Minute)
 	defer first.Stop()
@@ -630,14 +639,58 @@ func (m *Manager) Run(ctx context.Context) {
 		return
 	case <-first.C:
 	}
+	m.loopCheck(ctx)
+	tick := time.NewTicker(time.Minute)
+	defer tick.Stop()
 	for {
-		m.tryCheck(ctx)
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(m.Interval):
+		case <-tick.C:
+		}
+		if m.Due(time.Now()) {
+			m.loopCheck(ctx)
 		}
 	}
+}
+
+func (m *Manager) loopCheck(ctx context.Context) {
+	m.mu.Lock()
+	m.lastRun = time.Now()
+	m.mu.Unlock()
+	m.tryCheck(ctx)
+}
+
+// interval is Every's answer, or Interval, or a day.
+func (m *Manager) interval() time.Duration {
+	if m.Every != nil {
+		if d := m.Every(); d > 0 {
+			return d
+		}
+	}
+	if m.Interval > 0 {
+		return m.Interval
+	}
+	return 24 * time.Hour
+}
+
+// Due says whether the loop's next check is due at now.
+func (m *Manager) Due(now time.Time) bool {
+	last, next := m.Schedule()
+	return !last.IsZero() && !now.Before(next)
+}
+
+// Schedule is when the loop last checked (zero before its first) and when
+// it checks next. A check by hand does not move it: the loop is the
+// promise of "every N hours", the button is for not waiting.
+func (m *Manager) Schedule() (last, next time.Time) {
+	m.mu.Lock()
+	last = m.lastRun
+	m.mu.Unlock()
+	if last.IsZero() {
+		return last, time.Time{}
+	}
+	return last, last.Add(m.interval())
 }
 
 func (m *Manager) tryCheck(ctx context.Context) {

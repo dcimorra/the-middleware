@@ -100,22 +100,43 @@ export function settingsScreen({ query } = {}) {
   p.body.append(h("div", { class: "set-layout" }, nav, content));
   show(query && query.get("s"));
 
-  // The deps card saves on its own, like the agents one.
+  // The deps card saves on its own, like the agents one. How often the
+  // programs are looked for is the operator's: a vendor's release can be
+  // the one with a new model, and a day is long to wait for it.
   async function renderDeps() {
-    const s = await api.get("/settings");
-    const on = !(s.deps && s.deps.auto_update === false);
+    const [s, sched] = await Promise.all([api.get("/settings"), api.get("/deps/schedule").catch(() => ({}))]);
+    const d = s.deps || {};
+    const on = d.auto_update !== false;
     const sw = toggle(t("settings.depsAutoUpdate"), { checked: on });
     const note = savedNote();
-    sw.input.addEventListener("change", async () => {
-      sw.input.disabled = true;
+    const hours = d.every_hours || 24;
+    const opts = [1, 3, 6, 12, 24, 72, 168];
+    if (!opts.includes(hours)) opts.push(hours), opts.sort((a, b) => a - b);
+    const label = (n) => n === 168 ? t("settings.depsEveryN.w")
+      : n % 24 === 0 ? t(n === 24 ? "settings.depsEveryN.d1" : "settings.depsEveryN.d", { n: n / 24 })
+      : t(n === 1 ? "settings.depsEveryN.h1" : "settings.depsEveryN.h", { n });
+    const every = h("select", { "aria-label": t("settings.depsEvery") },
+      ...opts.map((n) => h("option", { value: String(n), selected: n === hours }, label(n))));
+    async function save(patch, undo) {
+      sw.input.disabled = every.disabled = true;
       try {
         const cur = await api.get("/settings");
-        await api.put("/settings", { ...cur, deps: { ...(cur.deps || {}), auto_update: sw.input.checked } });
+        await api.put("/settings", { ...cur, deps: { ...(cur.deps || {}), ...patch } });
         note.saved();
-      } catch (e) { sw.input.checked = !sw.input.checked; toastError(e); }
-      finally { sw.input.disabled = false; }
-    });
-    clear(depsCard).append(cardHead(t("settings.deps"), t("settings.depsHint")), h("div", { class: "set-switch-row" }, sw.el, note.el));
+        load(depsCard, renderDeps);
+      } catch (e) { undo(); toastError(e); }
+      finally { sw.input.disabled = every.disabled = false; }
+    }
+    sw.input.addEventListener("change", () => save({ auto_update: sw.input.checked }, () => { sw.input.checked = !sw.input.checked; }));
+    every.addEventListener("change", () => save({ every_hours: Number(every.value) }, () => { every.value = String(hours); }));
+    const when = h("p", { class: "small muted" }, sched && sched.last
+      ? t("settings.depsSchedule", { last: fmtAgo(sched.last, t), next: fmtAgo(sched.next, t) })
+      : t("settings.depsScheduleSoon"));
+    if (sched && sched.next) when.title = fmtTime(sched.next);
+    clear(depsCard).append(cardHead(t("settings.deps"), t("settings.depsHint")),
+      h("div", { class: "set-switch-row" }, sw.el, note.el),
+      h("div", { class: "set-every" }, field(t("settings.depsEvery"), every, t("settings.depsEveryHint"))),
+      when);
     return null;
   }
 

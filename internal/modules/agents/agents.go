@@ -56,7 +56,7 @@ type Module struct {
 	// models are the agent's models as the module knows them now, offered
 	// as the choices of its "model" need; labels say what each runs.
 	models func() []string
-	labels map[string]string
+	labels func() map[string]string
 
 	// Deps installs and finds the CLI; nil means PATH only.
 	Deps *deps.Manager
@@ -97,7 +97,7 @@ func Claude(reg *agent.Registry) *Module {
 		secretKey: "oauth_token",
 		loginSpec: claudeLoginSpec,
 		models:    func() []string { return claude.New(claude.Config{}).Models() },
-		labels:    claude.Aliases,
+		labels:    claude.Labels,
 	}
 	m.build = func(cfg modules.Config) agent.Provider {
 		return claude.New(claude.Config{
@@ -177,7 +177,10 @@ func (m *Module) Choices(key string) ([]string, map[string]string) {
 	if key != "model" || m.models == nil {
 		return nil, nil
 	}
-	return m.models(), m.labels
+	if m.labels == nil {
+		return m.models(), nil
+	}
+	return m.models(), m.labels()
 }
 
 // binary resolves what would run: the configured path, the managed copy,

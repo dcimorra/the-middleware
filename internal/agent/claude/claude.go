@@ -105,29 +105,13 @@ func (p *Provider) CompactPrompt() string { return "/compact" }
 // although the CLI ran it; a new family goes here and in Aliases.
 var DefaultModels = []string{"sonnet", "opus", "haiku", "fable"}
 
-// Aliases are the model each of Claude Code's aliases runs today: the CLI
-// resolves them to the newest of each family, which is why they are what
-// is offered, but "sonnet" on a screen does not say which Sonnet. Kept
-// here by hand: when a new model comes out the alias moves on its own and
-// only this label is behind, which is the cheap way round.
-var Aliases = map[string]string{
-	"opus":   "claude-opus-5-5",
-	"sonnet": "claude-sonnet-5-5",
-	"haiku":  "claude-haiku-5-5",
-	"fable":  "claude-fable-5-2",
-}
-
 // ModelLabels implements agent.Labeler: the model behind each alias, for
 // Claude itself (a vendor run through Claude Code names its own models).
 func (p *Provider) ModelLabels() map[string]string {
 	if p.cfg.Key != "claude" {
 		return nil
 	}
-	out := map[string]string{}
-	for k, v := range Aliases {
-		out[k] = v
-	}
-	return out
+	return Labels()
 }
 
 // SystemInline is the longest system text passed as an argument.
@@ -321,7 +305,7 @@ func (p *Provider) Start(ctx context.Context, req agent.Request) (agent.Run, err
 	if p.cfg.OAuthToken != "" && p.cfg.APIKey == "" && len(p.cfg.Env) == 0 {
 		env["CLAUDE_CODE_OAUTH_TOKEN"] = p.cfg.OAuthToken
 	}
-	return req.Jail.StartInput(ctx, &parser{}, req.Stream, req.Workdir, req.Jail.Env(env), req.Prompt, p.cfg.Bin, p.Args(req, settingsFile, systemFile)...)
+	return req.Jail.StartInput(ctx, p.parserFor(req.Model), req.Stream, req.Workdir, req.Jail.Env(env), req.Prompt, p.cfg.Bin, p.Args(req, settingsFile, systemFile)...)
 }
 
 // Adopt implements agent.Adopter.
@@ -357,6 +341,10 @@ type parser struct {
 	held []agent.Event
 	// context is the main agent's last call's tokens (usage.total).
 	context int
+	// alias is the model the turn asked for, when it is one of Claude's
+	// aliases: the init line says which model it ran, and that is learned
+	// (Learn).
+	alias string
 }
 
 // waitedFor are the tools whose background tasks keep a run open: a
@@ -366,12 +354,14 @@ type parser struct {
 var waitedFor = map[string]bool{"Monitor": true, "Task": true, "Agent": true, "Workflow": true}
 
 type line struct {
-	Type      string  `json:"type"`
-	Subtype   string  `json:"subtype"`
-	SessionID string  `json:"session_id"`
-	IsError   bool    `json:"is_error"`
-	Result    string  `json:"result"`
-	Cost      float64 `json:"total_cost_usd"`
+	Type      string `json:"type"`
+	Subtype   string `json:"subtype"`
+	SessionID string `json:"session_id"`
+	// Model is the init line's: the model the alias resolved to.
+	Model   string  `json:"model"`
+	IsError bool    `json:"is_error"`
+	Result  string  `json:"result"`
+	Cost    float64 `json:"total_cost_usd"`
 	// Error is where Qwen Code, which prints this same format, puts a
 	// failed turn's reason; Claude Code puts it in Result. Raw, like
 	// Event: a line whose field has another shape than expected must
@@ -555,6 +545,12 @@ func (p *parser) Line(raw string) ([]agent.Event, bool) {
 		}
 		return evs, false
 	case "system":
+		if l.Subtype == "init" {
+			if p.alias != "" && l.Model != "" {
+				Learn(p.alias, l.Model)
+			}
+			return nil, false
+		}
 		if l.Subtype == "compact_boundary" {
 			ev := agent.Event{Kind: agent.KindCompact, SessionID: p.sessionID}
 			if md := l.CompactMetadata; md != nil {

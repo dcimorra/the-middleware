@@ -149,6 +149,9 @@ func registerExtraModules(mgr *modules.Manager, root string, bus *events.Bus, dm
 	mgr.Register(modules.VPNModule(v))
 	theVPN = v
 	reg := providers()
+	// The model behind each Claude alias, as the turns last ran it, so the
+	// panel names the Opus that runs and not the one this binary knew.
+	claude.RememberIn(filepath.Join(root, "data", "agents", "claude-models.json"))
 	agentClaude = agents.Claude(reg)
 	agentAgy = agents.Agy(reg, filepath.Join(root, "data", "agents", "agy"))
 	agentOpen = agents.NewOpenCode(reg, filepath.Join(root, "data", "agents", "opencode"))

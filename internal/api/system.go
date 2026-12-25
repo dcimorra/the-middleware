@@ -90,6 +90,9 @@ func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request) (any, error
 	if err := st.Agents.Validate(); err != nil {
 		return nil, Errorf(http.StatusBadRequest, "%s", err.Error())
 	}
+	if err := st.Deps.Validate(); err != nil {
+		return nil, Errorf(http.StatusBadRequest, "%s", err.Error())
+	}
 	if err := st.Update.Validate(); err != nil {
 		return nil, Errorf(http.StatusBadRequest, "%s", err.Error())
 	}
