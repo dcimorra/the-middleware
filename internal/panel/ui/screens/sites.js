@@ -575,6 +575,9 @@ export function sitesScreen({ query }) {
       };
       const link = h("a", { class: "multi-title", href: `#/sites/${encodeURIComponent(c.domain)}/chat` }, c.pinned ? h("span", { class: "multi-star", title: t("chat.favourites") }, icon("star", { size: 14 })) : null, c.title || t("chat.untitled"));
       link.addEventListener("click", go);
+      // A conversation with several threads is one row, opened at its
+      // last used thread; the count says the others are there.
+      const threads = c.threads > 1 ? h("span", { class: "multi-threads", title: t("chat.nThreads", { n: c.threads }) }, icon("branch", { size: 12 }), h("span", null, String(c.threads))) : null;
       const state = running ? h("span", { class: "multi-state talking", title: t("multi.working") }, h("span", { class: "chat-quick-dot", "aria-hidden": "true" }), t("multi.working"))
         : asking ? h("span", { class: "multi-state asking", title: t("multi.asking") }, h("span", { class: "chat-quick-dot", "aria-hidden": "true" }), t("multi.asking"))
           : h("span", { class: "multi-when small muted", title: c.updated ? fmtTime(c.updated) : "" }, c.updated ? fmtAgo(c.updated, t) : "");
@@ -588,7 +591,7 @@ export function sitesScreen({ query }) {
         } catch (err) { toastError(err); }
       });
       const li = h("li", { class: "multi-row" },
-        h("div", { class: "multi-main" }, link,
+        h("div", { class: "multi-main" }, h("div", { class: "multi-name" }, link, threads),
           h("div", { class: "multi-sites" }, ...[c.domain, ...(c.sites || [])].map((d, i) => h("span", { class: "site-chip" + (i ? "" : " first"), title: i ? d : t("chat.keptHere") }, d)),
             ...remoteChips(c.remote, openCompanion), c.partner ? partnerChip(c.partner) : null)),
         state, c.partner ? null : edit, h("span", { class: "multi-go", "aria-hidden": "true" }, icon("chevronRight", { size: 16 })));
