@@ -577,6 +577,7 @@ The settings object (`data/settings.json`):
   "ports": { "from": 33000, "to": 47000 },
   "pages": { "stopped": ["Title", "Message"] },
   "update": { "auto": false, "every_minutes": 60 },
+  "deps": { "auto_update": true, "every_hours": 24 },
   "sites": { "default_limits": { "memory": "2g", "pids": 2048 } },
   "browsers": { "count": 2, "idle_minutes": 15 },
   "maintenance": { "every": "weekly", "at": "04:00", "system": true, "ai": false, "events_days": 90, "access_days": 0, "journal_mb": 500 },
@@ -657,6 +658,12 @@ waits for `POST /system/update/install`. On, it waits while a site is
 moving between nodes (`update.deferred`, once) and is tried again a
 minute later; the `POST` does not wait.
 
+`deps` is the agent CLIs' own updates ([Deps](#deps)): `every_hours` (1
+to 720, a day when absent) is how often each node asks their registries for
+a newer release, and `auto_update` (on when absent) whether one found is
+installed by itself; off, the panel shows it beside the module with an
+update button.
+
 `agents` caps the conversations: `max_concurrent` turns at once across
 every conversation (1..64, or 0 for computed: the agents' memory ceiling
 over 1.5 GiB a turn, from 2 to 64, so 4 GB gives 2, 24 GB 5, 64 GB 14 and
@@ -719,11 +726,13 @@ CLI's own login back. Their sign-in with a subscription:
 ## Deps
 
 The external programs the modules run (the agent CLIs), installed under
-`modules/node` and checked daily against npm.
+`modules/node` and checked against their registries every
+`deps.every_hours` (settings; 24 unless set, 1 to 720).
 
 | method | path | result |
 | --- | --- | --- |
 | GET | `/deps` | → `[{name, npm, path, version, latest, outdated, installed, managed, checked_at, error?}]` |
+| GET | `/deps/schedule` | → `{last?, next?}`: when the loop last checked and checks next (empty before its first) |
 | POST | `/deps/check` | asks the registry now (and installs when auto-update is on) → `{deps, progress}` |
 | POST | `/deps/{name}/install` | installs or updates one → `{ok, progress, deps}` |
 

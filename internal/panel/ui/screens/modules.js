@@ -4,7 +4,7 @@
 // Secrets are password fields and are never echoed back: the API masks
 // them, so an empty secret field on save means "keep what is stored".
 
-import { h, clear, copy, fmtTime } from "../lib/dom.js";
+import { h, clear, copy, fmtTime, fmtAgo } from "../lib/dom.js";
 import { t } from "../lib/i18n.js";
 import { api, enc } from "../lib/api.js";
 import { onEvent } from "../lib/stream.js";
@@ -25,7 +25,8 @@ import { toast, toastError } from "../components/toast.js";
 
 export function modulesScreen() {
   // The programs the modules run are checked against their registries
-  // once a day; this asks now, for whoever just read of a release.
+  // every so often (Settings, every_hours); this asks now, for whoever
+  // just read of a release.
   const checkBtn = h("button", { type: "button", class: "btn" }, icon("refresh"), t("modules.depsCheck"));
   const p = page({ title: t("nav.modules"), sub: t("modules.sub"), icon: "blocks", actions: checkBtn });
   checkBtn.addEventListener("click", async () => {
@@ -381,6 +382,9 @@ export function modulesScreen() {
       if (d.outdated) line.append(" ", h("span", { class: "badge warn" }, t("modules.binaryOutdated", { v: d.latest })), " ", btn);
       else if (d.managed) line.append(" ", h("span", { class: "muted" }, t("modules.binaryManaged")));
       else line.append(" ", h("span", { class: "muted" }, t("modules.binaryElsewhere", { path: d.path })));
+    }
+    if (d && d.checked_at && !d.checked_at.startsWith("0001")) {
+      line.append(" ", h("span", { class: "muted", title: fmtTime(d.checked_at) }, "· " + t("modules.binaryChecked", { when: fmtAgo(d.checked_at, t) })));
     }
     return line;
   }

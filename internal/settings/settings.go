@@ -470,17 +470,42 @@ func (a Autofix) Limits() Autofix {
 
 // Deps is the section about the programs the modules run (the agent
 // CLIs). They come from npm and have release channels of their own, so
-// the installation checks for a newer one daily and, by default,
-// installs it: a CLI a year behind is a chat that stops working one day
-// with nobody having changed anything here.
+// the installation checks for a newer one every EveryHours (a day unless
+// set) and, by default, installs it: a CLI a year behind is a chat that
+// stops working one day with nobody having changed anything here. The
+// interval is the operator's because a vendor's release can be the one
+// that brings a new model, and a day is long to wait for it.
 type Deps struct {
-	// AutoUpdate installs a newer release when the daily check finds
-	// one. Off, the check only reports it in the panel.
+	// AutoUpdate installs a newer release when the check finds one. Off,
+	// the check only reports it in the panel.
 	AutoUpdate *bool `json:"auto_update,omitempty"`
+	EveryHours int   `json:"every_hours,omitempty"`
 }
 
 // AutoUpdateOn reports the setting with its default (on).
 func (d Deps) AutoUpdateOn() bool { return d.AutoUpdate == nil || *d.AutoUpdate }
+
+// DefaultDepsHours is how often the programs are checked when unset.
+const DefaultDepsHours = 24
+
+// MaxDepsHours is a month: longer is a check nobody remembers is on.
+const MaxDepsHours = 30 * 24
+
+// Every is the interval between checks, with its default.
+func (d Deps) Every() time.Duration {
+	if d.EveryHours <= 0 {
+		return DefaultDepsHours * time.Hour
+	}
+	return time.Duration(d.EveryHours) * time.Hour
+}
+
+// Validate refuses an interval outside one hour to a month.
+func (d Deps) Validate() error {
+	if d.EveryHours < 0 || d.EveryHours > MaxDepsHours {
+		return fmt.Errorf("deps.every_hours: want 1 to %d hours", MaxDepsHours)
+	}
+	return nil
+}
 
 // Agents is the concurrency section. Every agent turn is a CLI process
 // with a model behind it, and a machine that serves forty sites cannot

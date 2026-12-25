@@ -25,6 +25,14 @@ func (s *Server) RegisterDeps(o DepsOptions) {
 	s.Handle("GET", p, "The external programs this installation manages: version, latest, whether an update is pending", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return o.Manager.Statuses(), nil
 	})
+	s.Handle("GET", p+"/schedule", "When the programs were last checked for newer versions and when they are checked next", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		last, next := o.Manager.Schedule()
+		out := map[string]any{}
+		if !last.IsZero() {
+			out["last"], out["next"] = last, next
+		}
+		return out, nil
+	})
 	s.Handle("POST", p+"/check", "Ask the registry for newer versions now (and install them when auto-update is on)", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 		defer cancel()

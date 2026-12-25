@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dcimorra/the-middleware/internal/events"
 )
@@ -200,5 +201,34 @@ func TestAPackageLinkCannotPointBesideItsFolder(t *testing.T) {
 	os.RemoveAll(dir)
 	if err := untarGz(write(map[string]string{"bin/cli": "../lib/cli.js", "lib/self": "."}), dir, "package/"); err != nil {
 		t.Fatalf("a link inside the package was refused: %v", err)
+	}
+}
+
+// The interval is read before each wait, so an operator who sets an hour
+// does not wait out the day the loop started with.
+func TestTheCheckIntervalFollowsTheSetting(t *testing.T) {
+	m := New(t.TempDir(), nil)
+	every := 24 * time.Hour
+	m.Every = func() time.Duration { return every }
+	now := time.Now()
+	if m.Due(now) {
+		t.Fatal("due before the first check, which the start timer owns")
+	}
+	m.lastRun = now.Add(-2 * time.Hour)
+	if m.Due(now) {
+		t.Fatal("due after two hours of a day")
+	}
+	if _, next := m.Schedule(); !next.Equal(m.lastRun.Add(24 * time.Hour)) {
+		t.Fatalf("next %v", next)
+	}
+	every = time.Hour
+	if !m.Due(now) {
+		t.Fatal("not due after two hours of one")
+	}
+	// No setting falls back to Interval.
+	m.Every = func() time.Duration { return 0 }
+	m.Interval = 3 * time.Hour
+	if m.Due(now) {
+		t.Fatal("due after two hours of three")
 	}
 }

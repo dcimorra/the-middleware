@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAFileWithoutTheAgentsSectionLoadsWithItsDefaults(t *testing.T) {
@@ -230,5 +231,21 @@ func TestMaintenanceScheduleAndLimits(t *testing.T) {
 	}
 	if l := (Maintenance{}).Limits(); l.EventsDays != DefaultEventsDays || l.JournalMB != DefaultJournalMB || l.At != "04:00" || l.AccessDays != 0 {
 		t.Fatalf("defaults: %+v", l)
+	}
+}
+
+func TestTheProgramsCheckIntervalHasADayDefaultAndAMonthCeiling(t *testing.T) {
+	if (Deps{}).Every() != 24*time.Hour || (Deps{EveryHours: 6}).Every() != 6*time.Hour {
+		t.Fatal("every")
+	}
+	for _, h := range []int{0, 1, MaxDepsHours} {
+		if err := (Deps{EveryHours: h}).Validate(); err != nil {
+			t.Errorf("%d refused: %v", h, err)
+		}
+	}
+	for _, h := range []int{-1, MaxDepsHours + 1} {
+		if (Deps{EveryHours: h}).Validate() == nil {
+			t.Errorf("%d accepted", h)
+		}
 	}
 }
