@@ -9,6 +9,7 @@ import { requirementsAllCard } from "./system-requirements-all.js";
 import { doctorCard } from "./system-doctor.js";
 import { leftoversCard } from "./system-leftovers.js";
 import { maintenanceCard } from "./system-maintenance.js";
+import { osUpdatesCard } from "./system-os-updates.js";
 import { h, clear, append, fmtBytes, fmtDuration } from "../lib/dom.js";
 import { t } from "../lib/i18n.js";
 import { api, enc } from "../lib/api.js";
@@ -32,6 +33,7 @@ export function systemScreen({ query } = {}) {
   const doctor = doctorCard();
   const leftovers = leftoversCard();
   const maint = maintenanceCard();
+  const osUpdates = osUpdatesCard();
   // Sections as in Settings: a column of tabs beside the cards on a wide
   // screen, a row of pills on a phone, one section on screen at a time.
   // Stacked, the maintenance or the requirements were three screens of
@@ -39,6 +41,7 @@ export function systemScreen({ query } = {}) {
   const SECTIONS = [
     { key: "now", icon: "gauge", cards: [stats, vitals.el] },
     { key: "software", icon: "download", cards: [h("div", { class: "sys-grid" }, updateCard, info)] },
+    { key: "updates", icon: "refresh", cards: [osUpdates.el] },
     { key: "running", icon: "activity", cards: [procs, portsCard] },
     { key: "disk", icon: "drive", cards: [maint.el] },
     { key: "care", icon: "box", cards: [reqsAll.el, h("div", { class: "sys-grid sys-grid-3" }, doctor.el, reqs.el, leftovers.el)] },
@@ -246,5 +249,5 @@ export function systemScreen({ query } = {}) {
   subs.push(onEvent("middleware.", all));
   subs.push(onEvent("update.", () => renderUpdate(false).catch(() => {})));
   subs.push(onEvent("instance.", () => { renderProcs().catch(() => {}); renderPorts().catch(() => {}); }));
-  return { el: p.el, destroy() { clearInterval(timer); vitals.destroy(); reqs.destroy(); reqsAll.destroy(); maint.destroy(); subs.forEach((u) => u()); } };
+  return { el: p.el, destroy() { clearInterval(timer); vitals.destroy(); reqs.destroy(); reqsAll.destroy(); maint.destroy(); osUpdates.destroy(); subs.forEach((u) => u()); } };
 }

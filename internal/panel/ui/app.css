@@ -2891,6 +2891,40 @@ button.site-chip.add:hover, button.site-chip.add:focus-visible { border-color: v
   .maint-usage-bar { grid-column: 1 / -1; grid-row: 2; }
 }
 
+/* System updates (Sistema): four facts coloured by what they ask of the
+   operator, then what is pending, what ran and the restarts, each a
+   fold of rows with the time first. */
+.sysup-line { margin: 0 0 10px; }
+.sysup-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin: 4px 0 12px; }
+.sysup-fact { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface-2); }
+.sysup-fact > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sysup-fact strong { font-size: 14px; }
+.sysup-fact .ico { flex: none; margin-top: 1px; color: var(--text-3); }
+.sysup-fact.ok .ico { color: var(--ok); }
+.sysup-fact.warn { background: var(--warn-soft); border-color: transparent; }
+.sysup-fact.warn .ico { color: var(--warn); }
+.sysup-fact.info .ico { color: var(--info); }
+.sysup-pkgs, .sysup-restarts { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.sysup-pkg { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 10px; align-items: baseline; font-size: 13px; }
+.sysup-pkg-name, .sysup-pkg-ver { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sysup-entry { border-bottom: 1px solid var(--border); }
+.sysup-entry:last-child { border-bottom: 0; }
+.sysup-entry > summary { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 0; cursor: pointer; list-style: none; }
+.sysup-entry > summary::-webkit-details-marker { display: none; }
+.sysup-entry-body { padding: 0 0 10px; display: grid; gap: 6px; }
+.sysup-entry-body p { margin: 0; overflow-wrap: anywhere; }
+.sysup-when { color: var(--text-2); min-width: 150px; }
+.sysup-restart { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 8px; align-items: baseline; font-size: 13px; padding: 2px 0; }
+.sysup-restart.warn .sysup-when { color: var(--warn); }
+.sysup-output { max-height: 320px; overflow: auto; margin: 0; padding: 10px 12px; border-radius: var(--radius); background: var(--surface-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .sysup-facts { grid-template-columns: 1fr; }
+  .sysup-pkg { grid-template-columns: minmax(0, 1fr) auto; }
+  .sysup-pkg-ver { grid-column: 1 / -1; grid-row: 2; }
+  .sysup-when { min-width: 0; }
+  .sysup-restart { grid-template-columns: 1fr; gap: 0; padding: 4px 0; }
+}
+
 /* An export being uploaded or imported: the bar under its step. */
 .import-progress { height: 10px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
 .import-progress > span { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--accent-strong)); transition: width .25s linear; }

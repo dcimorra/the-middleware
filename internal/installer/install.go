@@ -26,6 +26,9 @@ type Paths struct {
 	Fail2banDir string
 	// AppArmorDir is AppArmor's profiles folder; empty is /etc/apparmor.d.
 	AppArmorDir string
+	// NeedrestartDir is needrestart's configuration folder; empty is
+	// /etc/needrestart.
+	NeedrestartDir string
 }
 
 // SystemPaths are where a Linux distribution expects these files.
@@ -226,6 +229,7 @@ func (in *Installer) Requirements() (Report, bool, error) {
 		{"node (nvm)", optional("the first site that asks for a Node installs nvm itself, and waits for it", in.stepNode)},
 		{"headless browser", optional("the panel works without the pictures", in.stepBrowser)},
 		{"fail2ban", optional("SSH has no bans", in.stepFail2ban)},
+		{"needrestart", optional("the system's updates may restart the supervisor", in.stepNeedrestart)},
 		{"site jails", optional("sites run without a jail of their own", func() (bool, string, error) {
 			c, d, err := in.stepJail()
 			jailChanged = c
@@ -287,6 +291,7 @@ func (in *Installer) Install() (Report, error) {
 		}},
 		// After the binary: the jail's action runs it.
 		{"fail2ban", optional("SSH has no bans", in.stepFail2ban)},
+		{"needrestart", optional("the system's updates may restart the supervisor", in.stepNeedrestart)},
 		{"enable units", in.stepEnable},
 		// A group the user was just added to reaches the service only when
 		// it starts again: docker's, without that, answers "permission
@@ -344,6 +349,13 @@ func (in *Installer) Uninstall() (Report, error) {
 			// machine's.
 			in.removeFail2ban()
 			return false, "removed", nil
+		}},
+		{"needrestart", func() (bool, string, error) {
+			p := in.needrestartFile()
+			if !fsx.Exists(p) {
+				return false, "", nil
+			}
+			return true, "removed", in.Exec.RemoveRoot(p)
 		}},
 		{"remove files", func() (bool, string, error) {
 			changed := false

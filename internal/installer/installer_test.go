@@ -26,6 +26,8 @@ func testParams(t *testing.T) (Params, Paths) {
 		SysctlDir:   filepath.Join(dir, "etc", "sysctl.d"),
 		Fail2banDir: filepath.Join(dir, "etc", "fail2ban"),
 		AppArmorDir: filepath.Join(dir, "etc", "apparmor.d"),
+		// Not the machine's: a CI runner has needrestart installed.
+		NeedrestartDir: filepath.Join(dir, "etc", "needrestart"),
 	}
 	return p, paths
 }

@@ -27,7 +27,7 @@ It listens on `/run/middleware/helper.sock` (`root:middleware`, `0660`) and
 answers a **closed list of operations**: `firewall.apply`, `firewall.block`,
 `firewall.unblock`, `vpn.apply`, `vpn.up`, `vpn.down`, `sysctl.reserve_ports`,
 `update.install`, `update.confirm`, `requirements.install`, `ports.open`,
-`ports.meter`, `maintenance.run`. `ports.open`
+`ports.meter`, `maintenance.run`, `sysupdate.run`, `system.reboot`. `ports.open`
 takes the whole list of the sites' approved public ports (numbers and
 `tcp`/`udp`, nothing else) and makes a chain of its own in iptables say
 exactly that. `ports.meter` takes the same list with one boolean per port
@@ -47,7 +47,17 @@ packages apt marks as no longer needed, disabled snap revisions, rotated
 logs in `/var/log` past a week, core dumps, the users' npm, pip, go and
 yarn caches, docker's untagged images and old build cache), never a path the caller gives; it reads the whole disk
 to measure it and reports sizes and paths, not contents. The AI that may
-look at that report is never given root. `update.install` takes a release's name and nothing else: it
+look at that report is never given root. `sysupdate.run` takes an action,
+`check` or `upgrade`, and two booleans (the house installs the updates, so
+the distribution's daily run is switched off; only the security ones):
+what runs is the helper's own binary's `sysupdate` in a transient unit,
+and what it does is its own closed list (`apt-get update`, `apt-get -s
+upgrade` to list, `apt-get upgrade --with-new-pkgs` keeping the
+configuration files or `unattended-upgrade`, and two fixed drop-ins: the
+one that keeps needrestart off the house's units and the one that stops
+the daily run); no package name, path or option of the caller reaches
+apt. `system.reboot` takes a number of minutes from 1 to 1440, or a
+cancel, and runs `shutdown -r` with a fixed message. `update.install` takes a release's name and nothing else: it
 downloads that release from this repository only, checks the published
 sha256, runs the binary to see it is that version, and refuses anything
 not newer than what runs, so a supervisor that was broken into can neither

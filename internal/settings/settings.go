@@ -72,6 +72,88 @@ type Settings struct {
 	// runs by itself, whether it reaches the system as root through the
 	// helper, and whether the house's AI looks at what it found.
 	Maintenance Maintenance `json:"maintenance"`
+	// SystemUpdates is the machine's own updates (internal/sysupdate):
+	// whether the house installs them instead of the distribution, when,
+	// which, and whether it reboots the machine when one asks for it.
+	SystemUpdates SystemUpdates `json:"system_updates"`
+}
+
+// SystemUpdates is who installs the machine's updates and when. Off by
+// default, the distribution's own daily run (unattended-upgrades) goes
+// on as it came, and the house only follows it: what is pending, what
+// ran, the reboots.
+type SystemUpdates struct {
+	// Managed hands the updates to the house: the distribution's daily
+	// run is switched off and the house installs them on its schedule.
+	Managed bool `json:"managed,omitempty"`
+	// Every is "daily" (the default), "weekly" (Mondays) or "manual"
+	// (only from the button).
+	Every string `json:"every,omitempty"`
+	// At is the machine's local time, "HH:MM"; empty is 05:00.
+	At string `json:"at,omitempty"`
+	// Security installs only the security updates; otherwise all of them.
+	Security bool `json:"security,omitempty"`
+	// Reboot reboots the machine at RebootAt when an update asks for it
+	// (a new kernel, libc). Off, the panel says it waits and the operator
+	// reboots from the button.
+	Reboot bool `json:"reboot,omitempty"`
+	// RebootAt is the machine's local time, "HH:MM"; empty is 05:30.
+	RebootAt string `json:"reboot_at,omitempty"`
+}
+
+// Limits fills the defaults.
+func (u SystemUpdates) Limits() SystemUpdates {
+	if u.Every == "" {
+		u.Every = "daily"
+	}
+	if u.At == "" {
+		u.At = "05:00"
+	}
+	if u.RebootAt == "" {
+		u.RebootAt = "05:30"
+	}
+	return u
+}
+
+// Cron is the upgrade's schedule as a five-field expression, "" when the
+// house does not install them by itself.
+func (u SystemUpdates) Cron() string {
+	u = u.Limits()
+	if !u.Managed {
+		return ""
+	}
+	hh, mm, _ := strings.Cut(u.At, ":")
+	h, _ := strconv.Atoi(hh)
+	n, _ := strconv.Atoi(mm)
+	switch u.Every {
+	case "daily":
+		return fmt.Sprintf("%d %d * * *", n, h)
+	case "weekly":
+		return fmt.Sprintf("%d %d * * 1", n, h)
+	}
+	return ""
+}
+
+// Validate refuses a frequency or a time the house cannot keep to.
+func (u SystemUpdates) Validate() error {
+	switch u.Every {
+	case "", "daily", "weekly", "manual":
+	default:
+		return fmt.Errorf("system_updates.every: %q is not one of daily, weekly or manual", u.Every)
+	}
+	for name, v := range map[string]string{"at": u.At, "reboot_at": u.RebootAt} {
+		if v != "" && !validClock(v) {
+			return fmt.Errorf("system_updates.%s: %q is not a time HH:MM", name, v)
+		}
+	}
+	return nil
+}
+
+func validClock(v string) bool {
+	hh, mm, ok := strings.Cut(v, ":")
+	h, err1 := strconv.Atoi(hh)
+	n, err2 := strconv.Atoi(mm)
+	return ok && err1 == nil && err2 == nil && len(hh) == 2 && len(mm) == 2 && h >= 0 && h <= 23 && n >= 0 && n <= 59
 }
 
 // Maintenance is when and how the node's disk maintenance runs. Off by
