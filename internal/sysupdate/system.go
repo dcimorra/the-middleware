@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/dcimorra/the-middleware/internal/fsx"
 )
 
 // The system's side: what only root may do about the machine's packages.
@@ -373,14 +375,7 @@ func ensureGuards(o *SystemOptions) []string {
 }
 
 func writeFile(p, content string) error {
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return err
-	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, []byte(content), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, p)
+	return fsx.WriteAtomic(p, []byte(content), 0o644)
 }
 
 func readFile(p string) string {
