@@ -57,11 +57,13 @@ const (
 	OpPortsOpen       = "ports.open"
 	OpPortsMeter      = "ports.meter"
 	OpMaintenanceRun  = "maintenance.run"
+	OpSysupdateRun    = "sysupdate.run"
+	OpSystemReboot    = "system.reboot"
 )
 
 // Ops lists every operation the helper answers, for the usage text and for
 // tests that make sure nothing was added without a handler.
-var Ops = []string{OpPing, OpFirewallApply, OpFirewallBlock, OpFirewallUnblock, OpFirewallStatus, OpVPNApply, OpVPNUp, OpVPNDown, OpVPNStatus, OpSysctlReserve, OpUpdateInstall, OpUpdateConfirm, OpMeshFirewall, OpInstallRun, OpPortsOpen, OpPortsMeter, OpMaintenanceRun}
+var Ops = []string{OpPing, OpFirewallApply, OpFirewallBlock, OpFirewallUnblock, OpFirewallStatus, OpVPNApply, OpVPNUp, OpVPNDown, OpVPNStatus, OpSysctlReserve, OpUpdateInstall, OpUpdateConfirm, OpMeshFirewall, OpInstallRun, OpPortsOpen, OpPortsMeter, OpMaintenanceRun, OpSysupdateRun, OpSystemReboot}
 
 // FirewallPolicy is the input of firewall.apply.
 type FirewallPolicy struct {

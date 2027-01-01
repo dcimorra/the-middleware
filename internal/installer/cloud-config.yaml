@@ -52,6 +52,18 @@ write_files:
     content: |
       DPkg::Lock::Timeout "600";
 
+  # needrestart never restarts the house's units: the sites are processes
+  # of middleware.service, and every apt step of the morning's upgrades
+  # restarted the supervisor again. The house writes the same file.
+  - path: /etc/needrestart/conf.d/50-middleware.conf
+    permissions: "0644"
+    content: |
+      # Written by middleware; it rewrites this file when it differs.
+      # needrestart never restarts the house's units: the sites are processes of
+      # middleware.service, a restart of it does not refresh their libraries
+      # (they outlive it, KillMode=process) and every apt step restarted it again.
+      $nrconf{override_rc}{qr(^middleware)} = 0;
+
   - path: /usr/local/sbin/middleware-bootstrap.sh
     permissions: "0755"
     content: |

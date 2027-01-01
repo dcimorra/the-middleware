@@ -125,6 +125,8 @@ func (s *Server) init() {
 			OpPortsOpen:       s.portsOpen,
 			OpPortsMeter:      s.portsMeter,
 			OpMaintenanceRun:  s.maintenanceRun,
+			OpSysupdateRun:    s.sysupdateRun,
+			OpSystemReboot:    s.systemReboot,
 		}
 	})
 }

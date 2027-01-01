@@ -65,6 +65,7 @@ import (
 	"github.com/dcimorra/the-middleware/internal/sitegroups"
 	"github.com/dcimorra/the-middleware/internal/sites"
 	"github.com/dcimorra/the-middleware/internal/sitetoken"
+	"github.com/dcimorra/the-middleware/internal/sysupdate"
 	"github.com/dcimorra/the-middleware/internal/update"
 )
 
@@ -194,6 +195,7 @@ type wireHook struct {
 	fw        *firewall.Firewall
 	backups   *backups.Keeper
 	maint     *maintenance.Maintainer
+	sysup     *sysupdate.Manager
 }
 
 func buildWire(a *app.App) app.Hook {
@@ -592,6 +594,23 @@ func buildWire(a *app.App) app.Hook {
 	}
 	w.maint = maintenance.New(mo)
 	srv.RegisterMaintenance(w.maint, mo.Settings, func() bool { return chatManager != nil })
+	// The machine's own updates (internal/sysupdate): followed always,
+	// installed by the house when the operator hands them to it. Root,
+	// for the check, the upgrade and the reboot, is the helper's.
+	w.sysup = sysupdate.New(sysupdate.Options{
+		Root: a.Root,
+		Bus:  a.Bus,
+		Settings: func() settings.SystemUpdates {
+			s, _ := settings.Load(a.Root)
+			return s.SystemUpdates
+		},
+		System: systemUpdates,
+		Reboot: rebootMachine,
+	})
+	srv.RegisterSystemUpdates(w.sysup, func() settings.SystemUpdates {
+		s, _ := settings.Load(a.Root)
+		return s.SystemUpdates
+	})
 	// The autonomous agent (internal/autopilot): off until the operator
 	// switches it on, and held to its brakes here and in the API.
 	if chatManager != nil {
@@ -739,6 +758,9 @@ func (w *wireHook) Run(ctx context.Context, a *app.App) error {
 	}
 	if w.maint != nil {
 		go w.maint.Run(ctx)
+	}
+	if w.sysup != nil {
+		go w.sysup.Run(ctx)
 	}
 	if w.updater != nil {
 		// Here, before app.Run opens the listener, so the confirmation
