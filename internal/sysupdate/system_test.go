@@ -172,7 +172,7 @@ func TestACheckSeesTheMachineAndKeepsNeedrestartOffTheHouse(t *testing.T) {
 	os.MkdirAll(filepath.Join(base, "run/systemd/shutdown"), 0o755)
 	os.WriteFile(filepath.Join(base, "run/systemd/shutdown/scheduled"), []byte("USEC=1735714800000000\nWARN_WALL=1\nMODE=reboot\n"), 0o644)
 	now := time.Date(2027, 1, 1, 8, 0, 0, 0, time.Local)
-	r := Check(context.Background(), SystemOptions{Base: base, Run: run, Now: func() time.Time { return now }, Kernel: func() string { return "6.8.0-51-generic" }})
+	r := Check(context.Background(), SystemOptions{Base: base, Run: run, Now: func() time.Time { return now }, Kernel: func() string { return "6.8.0-51-generic" }, IsRoot: yes})
 	s := r.Status
 	if !s.Supported || s.Distro != "Ubuntu 24.04.5 LTS" || s.Kernel != "6.8.0-51-generic" || len(s.Pending) != 3 || !s.Pending[0].Security {
 		t.Fatalf("%+v", s)
@@ -258,3 +258,5 @@ func TestAMachineWithoutAptIsSaidSoAndLeftAlone(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+func yes() bool { return true }

@@ -158,6 +158,9 @@ type SystemOptions struct {
 	Run func(ctx context.Context, env []string, name string, args ...string) (string, error)
 	// Kernel is the running kernel; nil asks uname.
 	Kernel func() string
+	// IsRoot says whether this runs as root, which refreshing the lists
+	// needs; nil asks the process.
+	IsRoot func() bool
 }
 
 // HistoryDays is how far back the history is read.
@@ -196,6 +199,9 @@ func (o *SystemOptions) fill() {
 	}
 	if o.Run == nil {
 		o.Run = runReal
+	}
+	if o.IsRoot == nil {
+		o.IsRoot = func() bool { return os.Geteuid() == 0 }
 	}
 	if o.Kernel == nil {
 		o.Kernel = func() string {
@@ -281,7 +287,7 @@ func fileExists(p string) bool {
 
 // status is the machine now; refresh asks apt for fresh lists first.
 func status(ctx context.Context, o *SystemOptions, refresh bool) Status {
-	s := Status{Checked: o.Now(), Root: os.Geteuid() == 0, Pending: []Package{}, History: []Entry{}}
+	s := Status{Checked: o.Now(), Root: o.IsRoot(), Pending: []Package{}, History: []Entry{}}
 	s.Distro = distro(o.at("etc/os-release"))
 	s.Kernel = o.Kernel()
 	s.KernelNewest = newestKernel(o.at("boot"))
